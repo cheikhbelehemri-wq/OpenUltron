@@ -61,6 +61,92 @@ jobs:
       - name: Generate native Android project
         run: CI=1 npx expo prebuild --platform android
 
+      - name: Validate generated Android manifest and XML
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from xml.etree import ElementTree
+
+          android = Path("android/app/src/main")
+          phone_care = Path("modules/phone-care/android/src/main")
+          manifest = ElementTree.parse(android / "AndroidManifest.xml").getroot()
+          module_manifest = ElementTree.parse(phone_care / "AndroidManifest.xml").getroot()
+          namespace = "{http://schemas.android.com/apk/res/android}"
+          application = manifest.find("application")
+          module_application = module_manifest.find("application")
+          if application is None or module_application is None:
+              raise SystemExit("Generated AndroidManifest.xml has no application element")
+
+          activities = {
+              element.get(namespace + "name")
+              for element in application.findall("activity")
+          }
+          if ".AssistantActivity" not in activities:
+              raise SystemExit("Generated AndroidManifest.xml is missing .AssistantActivity")
+          assistant_activity = next(
+              element
+              for element in application.findall("activity")
+              if element.get(namespace + "name") == ".AssistantActivity"
+          )
+          if assistant_activity.get(namespace + "theme") != "@style/UltronAssistant":
+              raise SystemExit("Assistant activity is missing its UltronAssistant theme")
+          if application.get(namespace + "networkSecurityConfig") != "@xml/network_security_config":
+              raise SystemExit("Generated application is missing its network security config")
+
+          services = {
+              element.get(namespace + "name"): element
+              for element in module_application.findall("service")
+          }
+          required_services = {
+              "expo.modules.phonecare.UltronVoiceInteractionService":
+                  "android.permission.BIND_VOICE_INTERACTION",
+              "expo.modules.phonecare.UltronVoiceInteractionSessionService":
+                  "android.permission.BIND_VOICE_INTERACTION",
+              "expo.modules.phonecare.UltronRecognitionService":
+                  "android.permission.BIND_SPEECH_RECOGNITION",
+          }
+          for name, permission in required_services.items():
+              service = services.get(name)
+              if service is None or service.get(namespace + "exported") != "true":
+                  raise SystemExit(f"Phone-care manifest is missing exported service {name}")
+              if service.get(namespace + "permission") != permission:
+                  raise SystemExit(f"Phone-care service {name} has an unexpected binding permission")
+
+          voice_service = services["expo.modules.phonecare.UltronVoiceInteractionService"]
+          voice_metadata = next(
+              (
+                  element
+                  for element in voice_service.findall("meta-data")
+                  if element.get(namespace + "name") == "android.voice_interaction"
+              ),
+              None,
+          )
+          if voice_metadata is None or voice_metadata.get(namespace + "resource") != "@xml/voice_interaction_service":
+              raise SystemExit("Voice interaction service has an invalid metadata resource")
+
+          for resource_root in (android / "res", phone_care / "res"):
+              for path in resource_root.rglob("*.xml"):
+                  ElementTree.parse(path)
+
+          voice = ElementTree.parse(phone_care / "res/xml/voice_interaction_service.xml").getroot()
+          if voice.get(namespace + "sessionService") not in required_services:
+              raise SystemExit("Voice interaction metadata has an invalid session service")
+          if voice.get(namespace + "recognitionService") not in required_services:
+              raise SystemExit("Voice interaction metadata has an invalid recognition service")
+
+          network = ElementTree.parse(android / "res/xml/network_security_config.xml").getroot()
+          base = network.find("base-config")
+          local = network.find("domain-config")
+          if base is None or base.get("cleartextTrafficPermitted") != "false":
+              raise SystemExit("Network security config must deny cleartext by default")
+          if local is None or local.get("cleartextTrafficPermitted") != "true":
+              raise SystemExit("Network security config must retain the local cleartext exception")
+          if base.find("domain-config") is not None:
+              raise SystemExit("Network security domain-config must not be nested in base-config")
+          print("Generated Android manifest and XML resources are well-formed")
+          PY
+
       - name: Bundle Android JavaScript assets
         shell: bash
         run: |
@@ -100,6 +186,9 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
           test -f "$HOME/.android/debug.keystore"
+
+      - name: Check release resources and lint early
+        run: cd android && ./gradlew :app:processReleaseResources :app:lintVitalRelease --stacktrace
 
       - name: Copy environment template
         shell: bash
