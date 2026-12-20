@@ -1,0 +1,46 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check project structure
+        run: ls -la && find . -maxdepth 3 -name "gradlew" -o -name "build.gradle*" -o -name "settings.gradle*"
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      # فعّل هذه الخطوة فقط إذا كان المشروع Expo ولا يحتوي على مجلد android:
+      # - name: Install dependencies & prebuild
+      #   run: npm ci && npx expo prebuild --platform android --non-interactive
+
+      - name: Build APK
+        run: |
+          if [ -f "android/gradlew" ]; then
+            cd android && chmod +x gradlew && ./gradlew assembleRelease
+          elif [ -f "gradlew" ]; then
+            chmod +x gradlew && ./gradlew assembleRelease
+          else
+            echo "لا يوجد gradlew في المستودع؛ راجع مسار وحدة أندرويد في README."
+            exit 1
+          fi
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: openultron-apk
+          path: "**/*.apk"
