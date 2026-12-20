@@ -3,6 +3,7 @@ name: Android CI
 on:
   push:
     branches:
+      - main
       - feat/mobile-app
   pull_request:
   workflow_dispatch:
@@ -33,7 +34,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 22
           cache: npm
           cache-dependency-path: mobile/package-lock.json
 
@@ -42,7 +43,6 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-          cache: gradle
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -50,7 +50,7 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
         with:
-          packages: 'platform-tools platforms;android-35 platforms;android-36 build-tools;35.0.0 build-tools;36.0.0'
+          packages: ''
 
       - name: Install Node dependencies
         run: npm ci
@@ -61,19 +61,40 @@ jobs:
       - name: Generate native Android project
         run: CI=1 npx expo prebuild --platform android
 
-      - name: Verify Android SDK build packages
+      - name: Accept Android SDK licenses and install build packages
         shell: bash
         run: |
           set -euo pipefail
 
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/opt/android-sdk}}"
+          SDK_MANAGER="$(command -v sdkmanager || true)"
+          if [ -z "${SDK_MANAGER}" ]; then
+            SDK_MANAGER="${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
+            if [ ! -x "${SDK_MANAGER}" ]; then
+              SDK_MANAGER="$(find "${SDK_ROOT}" -type -f -name sdkmanager -perm -111 2>/dev/null | sort | head -n 1)"
+            fi
+          fi
+          test -n "${SDK_MANAGER}" || { echo "sdkmanager was not found"; exit 1; }
+
+          mkdir -p "${SDK_ROOT}/licenses"
+          yes | "${SDK_MANAGER}" --licenses >/dev/null 2>&1 || true
+
           COMPILE_SDK="$(grep -RhoE "compileSdk[^0-9]*[0-9]+" android/app/build.gradle android/build.gradle android/*.gradle 2>/dev/null | grep -oE '[0-9]+$' | sort -n | tail -n 1)"
-          COMPILE_SDK="${COMPILE_SDK:-36}"
-          echo "android.compileSdk=$COMPILE_SDK" >> "$GITHUB_OUTPUT"
+          if [ -z "${COMPILE_SDK}" ]; then
+            echo "Could not determine compileSdk from the generated Android Gradle files"
+            exit 1
+          fi
 
-          test -d "${ANDROID_SDK_ROOT}/platforms/android-${COMPILE_SDK}"
+          BUILD_TOOLS="$(find "${SDK_ROOT}/build-tools" -mindepth 1 -maxdepth 1 -type d -name "${COMPILE_SDK}.*" 2>/dev/null | sort -V | tail -n 1)"
+          if [ -z "${BUILD_TOOLS}" ]; then
+            BUILD_TOOLS="${COMPILE_SDK}.0.0"
+          else
+            BUILD_TOOLS="$(basename "${BUILD_TOOLS}")"
+          fi
 
-          BUILD_TOOLS_DIR="$(find "${ANDROID_SDK_ROOT}/build-tools" -mindepth 1 -maxdepth 1 -type d -name "${COMPILE_SDK}.*" | sort -V | tail -n 1)"
-          test -n "${BUILD_TOOLS_DIR}" && test -d "${BUILD_TOOLS_DIR}"
+          yes | "${SDK_MANAGER}" "platform-tools" "platforms;android-${COMPILE_SDK}" "build-tools;${BUILD_TOOLS}" >/dev/null 2>&1
+          test -d "${SDK_ROOT}/platforms/android-${COMPILE_SDK}"
+          test -d "${SDK_ROOT}/build-tools/${BUILD_TOOLS}"
 
       - name: Prepare Gradle wrapper
         shell: bash
@@ -81,6 +102,7 @@ jobs:
           set -euo pipefail
           test -f android/gradlew
           test -f android/gradle/wrapper/gradle-wrapper.jar
+          test -f android/gradle/wrapper/gradle-wrapper.properties
           chmod +x android/gradlew
 
       - name: Generate debug keystore
