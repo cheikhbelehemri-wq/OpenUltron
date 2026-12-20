@@ -1,9 +1,12 @@
+import * as Clipboard from 'expo-clipboard';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import { AppState, Keyboard, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { SERVICES, problem, type Ai } from '../brain';
+import { MarkdownView } from '../Markdown';
 import { Orb } from '../Orb';
+import type { ProfilesState } from '../profiles';
 import { canUseApps, canWake, care, setWake } from '../phone/care';
 import type { Settings } from '../storage';
 import { C, MONO } from '../theme';
@@ -18,12 +21,13 @@ import { assistantStep, type AssistantStage } from '../assistant';
 /** The pages of Phone care that an answer can open. */
 const PAGES = { care: 'clean', built_in: 'built', speed: 'speed' } as const;
 
-type Props = { ai: Ai; settings: Settings; onAi: (a: Ai) => void; onSettings: (s: Settings) => void };
+type Props = { ai: Ai; profiles: ProfilesState; onProfiles: (p: ProfilesState) => void; settings: Settings; onSettings: (s: Settings) => void };
 
-export function Talk({ ai, settings, onAi, onSettings }: Props) {
+export function Talk({ ai, profiles, onProfiles, settings, onSettings }: Props) {
   const [draft, setDraft] = useState('');
+  const [editing, setEditing] = useState<string | null>(null);
   const [sheet, setSheet] = useState<keyof typeof PAGES | 'settings' | 'reach' | 'history' | null>(null);
-  const u = useUltron(ai, settings, onSettings, setSheet);
+  const u = useUltron(ai, settings, onSettings, setSheet, profiles);
   const reach = useReach();
   const [calls, setCalls] = useState(true); // it hears "Hey Ultron"
   const [typing, setTyping] = useState(false);
@@ -125,7 +129,11 @@ export function Talk({ ai, settings, onAi, onSettings }: Props) {
     if (!draft.trim()) return;
     u.send(draft);
     setDraft('');
+    setEditing(null);
   };
+
+  const lastAssistant = u.lines.at(-1)?.role === 'ultron' && u.lines.at(-1)?.text ? u.lines.at(-1) : undefined;
+  const lastUser = [...u.lines].reverse().find((l) => l.role === 'user');
 
   return (
     <SafeAreaView style={s.page}>
@@ -197,12 +205,37 @@ export function Talk({ ai, settings, onAi, onSettings }: Props) {
           >
             {u.lines.map((l) =>
               l.text ? (
-                <Text key={l.id} style={[s[l.role], /[\u0600-\u06ff]/u.test(l.text) && s.arabic]} selectable>
-                  {l.text}
-                </Text>
+                l.role === 'ultron' && settings.markdown ? (
+                  <View key={l.id} style={s.ultronWrap}>
+                    <MarkdownView text={l.text} />
+                  </View>
+                ) : (
+                  <Text key={l.id} style={[s[l.role], /[\u0600-\u06ff]/u.test(l.text) && s.arabic]} selectable>
+                    {l.text}
+                  </Text>
+                )
               ) : null,
             )}
           </ScrollView>
+        )}
+        {u.lines.length > 0 && !busy && editing === null && (
+          <View style={s.actions}>
+            {lastAssistant && (
+              <>
+                <Pressable accessibilityRole="button" accessibilityLabel="Copy the answer" onPress={() => void Clipboard.setStringAsync(lastAssistant.text)} style={s.chip}>
+                  <Text style={s.chipText}>Copy</Text>
+                </Pressable>
+                <Pressable accessibilityRole="button" accessibilityLabel="Regenerate the answer" onPress={() => u.regenerate()} style={s.chip}>
+                  <Text style={s.chipText}>Regenerate</Text>
+                </Pressable>
+              </>
+            )}
+            {lastUser && (
+              <Pressable accessibilityRole="button" accessibilityLabel="Edit your last message" onPress={() => setEditing(lastUser.text)} style={s.chip}>
+                <Text style={s.chipText}>Edit</Text>
+              </Pressable>
+            )}
+          </View>
         )}
         {u.question && (
           // What is asked, and the two answers, are always in sight. Only the details scroll.
@@ -233,24 +266,53 @@ export function Talk({ ai, settings, onAi, onSettings }: Props) {
           </View>
         )}
 
-        <View style={s.bar}>
-          <TextInput
-            value={draft}
-            onChangeText={setDraft}
-            placeholder="Message Ultron"
-            placeholderTextColor={C.muted}
-            accessibilityLabel="Message Ultron"
-            style={[s.input, /[\u0600-\u06ff]/u.test(draft) && s.arabic]}
-            returnKeyType="send"
-            submitBehavior="submit"
-            onSubmitEditing={submit}
-          />
-          {busy && !draft.trim() ? (
-            <IconButton icon="square" label="Stop" filled onPress={assistantMode ? stopAssistant : u.stop} />
-          ) : (
-            <IconButton icon="arrow-up" label="Send" filled disabled={!draft.trim()} onPress={submit} />
-          )}
-        </View>
+        {editing !== null ? (
+          <View style={s.editBar}>
+            <TextInput
+              value={editing}
+              onChangeText={setEditing}
+              multiline
+              placeholder="Edit your message"
+              placeholderTextColor={C.muted}
+              accessibilityLabel="Edit your message"
+              style={[s.editInput, /[\u0600-\u06ff]/u.test(editing) && s.arabic]}
+            />
+            <View style={s.confirm}>
+              <View style={{ flex: 1 }}>
+                <Button
+                  title="Send again"
+                  onPress={() => {
+                    const text = editing;
+                    setEditing(null);
+                    u.editAndResend(text);
+                  }}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Button title="Cancel" quiet onPress={() => setEditing(null)} />
+              </View>
+            </View>
+          </View>
+        ) : (
+          <View style={s.bar}>
+            <TextInput
+              value={draft}
+              onChangeText={setDraft}
+              placeholder="Message Ultron"
+              placeholderTextColor={C.muted}
+              accessibilityLabel="Message Ultron"
+              style={[s.input, /[\u0600-\u06ff]/u.test(draft) && s.arabic]}
+              returnKeyType="send"
+              submitBehavior="submit"
+              onSubmitEditing={submit}
+            />
+            {busy && !draft.trim() ? (
+              <IconButton icon="square" label="Stop" filled onPress={assistantMode ? stopAssistant : u.stop} />
+            ) : (
+              <IconButton icon="arrow-up" label="Send" filled disabled={!draft.trim()} onPress={submit} />
+            )}
+          </View>
+        )}
       </KeyboardAvoidingView>
 
       {care && <Care open={!!sheet && sheet in PAGES} first={sheet && sheet in PAGES ? PAGES[sheet as keyof typeof PAGES] : 'clean'} onClose={() => setSheet(null)} />}
@@ -262,8 +324,8 @@ export function Talk({ ai, settings, onAi, onSettings }: Props) {
         onClose={() => setSheet(null)}
         settings={settings}
         onChange={onSettings}
-        ai={ai}
-        onAi={onAi}
+        profiles={profiles}
+        onProfiles={onProfiles}
       />
       <HistorySheet
         open={sheet === 'history'}
@@ -298,6 +360,12 @@ const s = StyleSheet.create({
   log: { paddingHorizontal: 20, paddingVertical: 8, gap: 14, width: '100%', maxWidth: 640, alignSelf: 'center' },
   user: { alignSelf: 'flex-end', maxWidth: '85%', color: C.text, fontSize: 16, lineHeight: 22, backgroundColor: C.line, borderRadius: 16, borderBottomRightRadius: 4, paddingHorizontal: 14, paddingVertical: 9, overflow: 'hidden' },
   ultron: { color: C.text, fontSize: 18, lineHeight: 27 },
+  ultronWrap: { width: '100%' },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8, paddingHorizontal: 16, paddingBottom: 4 },
+  chip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 12, borderWidth: 1, borderColor: C.line, backgroundColor: C.panel },
+  chipText: { color: C.muted, fontSize: 13, fontWeight: '600' },
+  editBar: { gap: 8, margin: 12, padding: 12, borderRadius: 16, borderWidth: 1, borderColor: C.line, backgroundColor: C.panel },
+  editInput: { minHeight: 72, maxHeight: 160, color: C.text, fontSize: 16, paddingHorizontal: 4 },
   note: { color: C.warn, fontSize: 14, lineHeight: 20 },
   ask: { borderWidth: 1, borderColor: C.line, backgroundColor: C.panel, borderRadius: 16, padding: 16, gap: 4, width: '90%', maxWidth: 600, maxHeight: '75%', alignSelf: 'center' },
   askTitle: { color: C.text, fontSize: 18, fontWeight: '700', marginBottom: 4 },
