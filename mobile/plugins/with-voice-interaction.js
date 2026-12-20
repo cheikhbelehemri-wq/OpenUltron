@@ -65,7 +65,7 @@ class AssistantActivity : MainActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     window.setDimAmount(0.42f)
-    window.setFinishOnTouchOutside(true)
+    setFinishOnTouchOutside(true)
     AssistantSessionState.activityStarted(this)
   }
 
