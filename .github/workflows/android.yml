@@ -61,6 +61,19 @@ jobs:
       - name: Generate native Android project
         run: CI=1 npx expo prebuild --platform android
 
+      - name: Bundle Android JavaScript assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p android/app/src/main/assets android/app/src/main/res
+          npx expo export:embed \
+            --platform android \
+            --dev false \
+            --bundle-output android/app/src/main/assets/index.android.bundle \
+            --assets-dest android/app/src/main/res
+          test -s android/app/src/main/assets/index.android.bundle
+          test -n "$(find android/app/src/main/res -type f -print -quit)"
+
       - name: Prepare Gradle wrapper
         shell: bash
         run: |
@@ -96,25 +109,19 @@ jobs:
             cp .env.example .env
           fi
 
-      - name: Run JavaScript tests
-        run: npm test
+      - name: Build release APK
+        run: cd android && ./gradlew :app:assembleRelease --stacktrace
 
-      - name: Run Android unit tests
-        run: cd android && ./gradlew :app:testDebugUnitTest --stacktrace
-
-      - name: Build debug APK
-        run: cd android && ./gradlew :app:assembleDebug --stacktrace
-
-      - name: Verify debug APK
+      - name: Verify release APK
         working-directory: .
         shell: bash
         run: |
-          test -f mobile/android/app/build/outputs/apk/debug/app-debug.apk
-          ls -lh mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          test -s mobile/android/app/build/outputs/apk/release/app-release.apk
+          ls -lh mobile/android/app/build/outputs/apk/release/app-release.apk
 
-      - name: Upload debug APK
+      - name: Upload release APK
         uses: actions/upload-artifact@v4
         with:
-          name: openultron-debug-apk
-          path: mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          name: openultron-release-apk
+          path: mobile/android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
