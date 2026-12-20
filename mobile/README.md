@@ -72,6 +72,7 @@ EAS Build can build either one in the cloud, with an Expo account.
 | Flip Wi-Fi, Bluetooth, mobile data, location, dark mode, battery saver | Yes, with [Work in my apps](#work-in-my-apps-android); otherwise it opens the page | Not allowed by the system |
 | Clear every app's cache, stop an app | Yes, with [Work in my apps](#work-in-my-apps-android) | Not allowed by the system |
 | ["Hey Ultron"](WHAT-IT-CAN-DO.md#hey-ultron), also when the app is closed | Yes, from Android 10 on | Not allowed by the system |
+| Android's default assistant gesture | Yes; select Ultron in Android's Assistant settings | Not available |
 | [Whole tasks in other apps](#work-in-my-apps-android), and a button on top of them | Yes; tasks need an AI model | Not allowed by the system |
 
 Repeating calendar events are left to the calendar app, which asks which days to change.
@@ -102,6 +103,20 @@ text is redacted before it is saved or sent.
 Settings can load available model IDs from the configured AI service's `/models` endpoint.
 HTTP is disabled except for the `localhost` and `127.0.0.1` local-service addresses accepted
 by the app.
+
+### Android default assistant
+
+On Android, Settings has **Make Ultron your assistant**. Choose Ultron in the Android
+assistant setting, then invoke it with the phone's assistant gesture (for example, long-press
+Power or Home, or swipe up from a bottom corner). It opens Ultron over the current app and
+starts listening; a visible **Stop** button closes it. A brief silence ends the session. The
+floating button is optional and is hidden by default when Ultron is selected.
+
+This replaces Google Assistant or Gemini for that gesture; switch back in Android's assistant
+settings. Samsung and Xiaomi may use the side key for a separate shortcut. While the phone is
+locked, Ultron only allows battery, media/volume and flashlight commands; other requests wait
+for unlock. The assistant does not inspect the current screen unless a future, explicitly
+opt-in screen-assist feature is added.
 
 ### Optional stable Android signing
 

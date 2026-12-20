@@ -90,6 +90,7 @@
       ],
       "expo-font",
       "expo-asset",
+      "./plugins/with-voice-interaction.js",
       "./plugins/with-android-network-and-signing.js",
       "./plugins/short-windows-paths.js"
     ]

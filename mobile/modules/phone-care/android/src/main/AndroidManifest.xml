@@ -32,6 +32,31 @@
 
     <!-- Android 10 ignores the permissions above without this. -->
     <application android:requestLegacyExternalStorage="true">
+        <service
+            android:name="expo.modules.phonecare.UltronVoiceInteractionService"
+            android:exported="true"
+            android:label="Ultron"
+            android:permission="android.permission.BIND_VOICE_INTERACTION">
+            <intent-filter>
+                <action android:name="android.service.voice.VoiceInteractionService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.voice_interaction"
+                android:resource="@xml/voice_interaction_service" />
+        </service>
+        <service
+            android:name="expo.modules.phonecare.UltronVoiceInteractionSessionService"
+            android:exported="true"
+            android:permission="android.permission.BIND_VOICE_INTERACTION" />
+        <service
+            android:name="expo.modules.phonecare.UltronRecognitionService"
+            android:exported="true"
+            android:permission="android.permission.BIND_SPEECH_RECOGNITION">
+            <intent-filter>
+                <action android:name="android.speech.RecognitionService" />
+            </intent-filter>
+        </service>
+
         <!-- Shizuku hands its access over here. Only the system and the shell may call it. -->
         <provider
             android:name="rikka.shizuku.ShizukuProvider"

@@ -127,7 +127,7 @@ class Wake : Service() {
     }.onFailure { Log.w("Ultron", "Android doesn't let it listen now", it) }.isSuccess
   }
 
-  private fun may() = running && !others && (bright || screenOff(this)) && Bubble.idle && SystemClock.elapsedRealtime() > until
+  private fun may() = running && !others && (bright || screenOff(this)) && Bubble.idle && !AssistantSessionState.active && SystemClock.elapsedRealtime() > until
 
   private fun run() {
     val spotter = runCatching { KeywordSpotter(assets, config()) }.onFailure { Log.e("Ultron", "wake", it) }.getOrNull()
@@ -233,6 +233,8 @@ class Wake : Service() {
     }
     /** Ultron's phase changed. */
     fun changed() { live?.ring() }
+    /** The system assistant UI owns the microphone for its whole visible session. */
+    fun assistantSessionChanged(context: Context) { live?.ring() ?: run { if (on(context)) sync(context) } }
 
     /** "listening", "waiting" (Ultron, a call or another app uses the microphone), "muted" by Android, "broken" or "off". */
     fun state(context: Context): String {

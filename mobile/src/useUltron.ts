@@ -40,7 +40,7 @@ const MOMENT: Record<Settings['language'], string[]> = {
  * *called*: "Hey Ultron". What they say right after it, in one breath, comes too early for the
  * phone's speech recognition, and half a command can mean the opposite. So Ultron says "Yes?" first.
  */
-type How = 'tap' | 'again' | 'called';
+type How = 'tap' | 'again' | 'called' | 'assistant';
 const UNLOCK_S = 30;
 
 const buzz = () => {
@@ -241,7 +241,7 @@ export function useUltron(ai: Ai, settings: Settings, onSettings: (s: Settings) 
   }, [ask, onShow]);
 
   const respond = useCallback(
-    async (text: string, signal: AbortSignal, spoken: boolean) => {
+    async (text: string, signal: AbortSignal, spoken: boolean, assistantSession = false) => {
       go('thinking');
       add('user', text);
       const again = !!asked.current && isAgain(text);
@@ -391,7 +391,7 @@ export function useUltron(ai: Ai, settings: Settings, onSettings: (s: Settings) 
         orb.current.doneAt = Date.now();
         go('idle');
         // Over another app it listens again only when it asked something: else it would hear that app.
-        if (spoken && s.handsFree && (inFront() || /[?？]\s*$/.test(full))) void listenRef.current('again');
+        if (!assistantSession && spoken && s.handsFree && (inFront() || /[?？]\s*$/.test(full))) void listenRef.current('again');
       } catch (e) {
         if (!signal.aborted) fail(e, signal);
       } finally {
@@ -409,7 +409,7 @@ export function useUltron(ai: Ai, settings: Settings, onSettings: (s: Settings) 
   const listen = useCallback(async (how: How = 'tap') => {
     const signal = begin();
     spokenTurn.current = true;
-    if (!inFront()) {
+    if (how === 'assistant' || !inFront()) {
       go('thinking'); // shows on the button at once, and keeps timers running
       setTool('Getting ready');
     }
@@ -440,13 +440,17 @@ export function useUltron(ai: Ai, settings: Settings, onSettings: (s: Settings) 
         }
       }
       // Silence after the owner's own tap gets an answer. Otherwise it only ends the conversation.
-      if (said) await respond(said, signal, true);
+      if (said) await respond(said, signal, true, how === 'assistant');
       else if (how !== 'tap') go('idle');
       else throw new Error(cfg.current.language === 'hi' ? 'मैंने कुछ नहीं सुना। फिर से टैप करके बोलिए।' : cfg.current.language === 'ar' ? 'لم أسمع شيئًا. اضغط وتحدث مرة أخرى.' : 'I didn’t hear anything. Tap and say it again.');
     } catch (e) {
       if (!signal.aborted) fail(e, signal);
     }
   }, [add, begin, fail, go, respond, voice]);
+
+  const startAssistant = useCallback(() => {
+    void listen('assistant');
+  }, [listen]);
   listenRef.current = listen;
 
   /** Tapping the orb or the button: talk, finish talking, or cut Ultron off. */
@@ -588,5 +592,5 @@ export function useUltron(ai: Ai, settings: Settings, onSettings: (s: Settings) 
     [],
   );
 
-  return { phase, lines, conversations, working: tool, heard, question, orb, tap, send, stop, clear, openConversation, renameConversation, deleteConversation, deleteAllConversations };
+  return { phase, lines, conversations, working: tool, heard, question, orb, tap, send, stop, startAssistant, clear, openConversation, renameConversation, deleteConversation, deleteAllConversations };
 }
