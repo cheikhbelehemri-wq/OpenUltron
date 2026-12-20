@@ -2,6 +2,7 @@ package expo.modules.phonecare
 
 import android.accessibilityservice.AccessibilityService
 import android.app.Activity
+import android.app.KeyguardManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
@@ -269,6 +270,13 @@ class PhoneCareModule : Module() {
 
     /** "on", "off" or "starting". */
     AsyncFunction("reach") { Reach.state(context) }
+    AsyncFunction("assistantIsDefault") {
+      Bubble.refreshAssistantVisibility()
+      AssistantSettings.isDefault(context)
+    }
+    AsyncFunction("openAssistantSettings") { AssistantSettings.openSettings(appContext.throwingActivity) }
+    AsyncFunction("isAssistantSession") { appContext.currentActivity?.javaClass?.simpleName == "AssistantActivity" }
+    AsyncFunction("finishAssistant") { appContext.currentActivity?.finish() }
     /** Android's page with the switch. Only the owner can flip it. */
     AsyncFunction("openReach") {
       val own = ComponentName(context, Reach::class.java).flattenToString()
@@ -286,16 +294,17 @@ class PhoneCareModule : Module() {
       Wake.set(context, on, screenOff)
       Wake.sync(context)
     }
-    AsyncFunction("locked") { Reach.live?.locked() ?: false }
+    AsyncFunction("locked") { context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true }
     /** Wait until the owner unlocks the phone. False when they don't. */
     AsyncFunction("unlocked") Coroutine { seconds: Int ->
-      val reach = Reach.live ?: return@Coroutine true
-      withContext(Dispatchers.Main) { reach.light() }
+      val reach = Reach.live
+      if (reach != null) withContext(Dispatchers.Main) { reach.light() }
       for (i in 1..seconds * 4) {
-        if (!reach.locked()) break
+        val locked = context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+        if (!locked) return@Coroutine true
         delay(250)
       }
-      !reach.locked()
+      context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != true
     }
     /** From now on, what the owner does there comes as onBubble. Gives what they did while Ultron was closed. */
     AsyncFunction("hearBubble") { on: Boolean ->

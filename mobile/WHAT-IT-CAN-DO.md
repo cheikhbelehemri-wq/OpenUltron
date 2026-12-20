@@ -56,6 +56,25 @@ apps" on. Then, in any app, also when Ultron is closed and after a restart:
 every time, to very fast speech about half the time, and to 18 minutes of other talk never.
 Not tested yet: people's real voices, a noisy room, loud music, and how much battery it uses.
 
+## Android's default assistant gesture
+
+Choose **Make Ultron your assistant** in Settings, then select Ultron in Android's assistant
+settings. The system gesture (such as long-pressing Power/Home or swiping from a bottom
+corner) opens the familiar Ultron interface over the current app and begins listening. Ultron
+uses the existing on-device command and AI flows; it does not duplicate its AI logic in
+Android code. Stop, Back, tapping outside, or a short silence closes the session. The
+"Hey Ultron" microphone listener pauses while this session is open and resumes when it closes.
+
+While locked, the existing lock-screen policy still applies: battery, media/volume and
+flashlight only; anything else waits for unlock. There is no screen-content inspection in
+this feature. A floating button can be switched on separately and is off by default when
+Ultron is the default assistant. Changing the assistant in Android settings restores the
+previous app for that gesture. Samsung and Xiaomi may use their side key for a different
+shortcut.
+
+**Not verified on a real phone:** selecting Ultron, manufacturer-specific gestures, lock-screen
+behavior, background wake-word resumption and battery impact need physical-device testing.
+
 ## Complex tasks
 
 Say the whole job in one sentence. Ultron plans it, opens the apps, reads the screens, taps

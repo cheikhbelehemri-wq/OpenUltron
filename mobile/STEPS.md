@@ -89,6 +89,23 @@ saver** choose **No restrictions**.
 
 **Too much battery?** In Ultron's Settings, switch off **Also while the screen is off**.
 
+### Make Ultron the default assistant
+
+1. In Ultron, open **Settings** and tap **Make Ultron your assistant**.
+2. In Android's assistant setting, choose **Ultron**. The Settings section reports whether
+   Android selected it.
+3. Use the system assistant gesture: long-press Power or Home, or swipe in from a bottom
+   corner. Ultron opens over the app you were using and starts listening. Tap **Stop**, press
+   Back, tap outside the assistant, or let a short silence end the session.
+4. To undo this, return to Android's assistant setting and choose Google Assistant, Gemini,
+   or another available assistant. This changes which app handles that gesture.
+
+The floating Ultron button is optional. It is hidden by default after Ultron becomes the
+default assistant and can be turned on in the same Settings section. Samsung and Xiaomi may
+bind their side key to a separate assistant shortcut; check the phone maker's button settings.
+On the lock screen, only battery, media/volume and flashlight commands are allowed; Ultron
+asks you to unlock before doing anything else. The assistant does not read the screen.
+
 ## 4. Allow cleaning
 
 1. Tap the phone icon at the top. That is Phone care.
@@ -115,6 +132,11 @@ goes wrong, with your phone's model and Android version.
 - [ ] Speak to the button, not only type
 - [ ] "Hey Ultron" from another app, and with the screen off. Say it ten times: how often does it
       hear you? Does it ever wake up by itself? The wake word is English.
+- [ ] Select Ultron as Android's assistant; trigger the gesture from Home and from inside
+      another app; confirm it opens and starts listening.
+- [ ] From the lock screen, try battery, media and flashlight commands, then a request that
+      requires unlock. Confirm no private action happens while locked.
+- [ ] Press **Stop**, check the "Hey Ultron" wake word works again, then monitor battery use.
 - [ ] "Clear all caches": it goes through your apps by itself
 - [ ] Add a test contact, change it, delete it
 - [ ] A task in one app: "Write *test* in my notes app"

@@ -1,6 +1,6 @@
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
-import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { Keyboard, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
+import { AppState, Keyboard, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { SERVICES, problem, type Ai } from '../brain';
 import { Orb } from '../Orb';
@@ -13,6 +13,7 @@ import { Care } from './Care';
 import { ReachSheet, useReach } from './Reach';
 import { SettingsSheet } from './Settings';
 import { HistorySheet } from './History';
+import { assistantStep, type AssistantStage } from '../assistant';
 
 /** The pages of Phone care that an answer can open. */
 const PAGES = { care: 'clean', built_in: 'built', speed: 'speed' } as const;
@@ -26,7 +27,65 @@ export function Talk({ ai, settings, onAi, onSettings }: Props) {
   const reach = useReach();
   const [calls, setCalls] = useState(true); // it hears "Hey Ultron"
   const [typing, setTyping] = useState(false);
+  const [assistantMode, setAssistantMode] = useState(false);
+  const [assistantError, setAssistantError] = useState('');
+  const assistantStage = useRef<AssistantStage>('idle');
+  const previousPhase = useRef(u.phase);
+  const assistantStarted = useRef(false);
   const log = useRef<ComponentRef<typeof ScrollView>>(null);
+
+  useEffect(() => {
+    let active = true;
+    void care?.isAssistantSession().then((isAssistant) => active && setAssistantMode(isAssistant)).catch((e) => {
+      if (active) setAssistantError(e instanceof Error ? e.message : 'Could not detect the assistant session.');
+    });
+    return () => { active = false; };
+  }, []);
+
+  const closeAssistant = useCallback(async () => {
+    try {
+      await care?.finishAssistant();
+    } catch (e) {
+      setAssistantError(e instanceof Error ? e.message : 'Could not close the assistant session.');
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!assistantMode || assistantStarted.current) return;
+    assistantStarted.current = true;
+    assistantStage.current = assistantStep(assistantStage.current, 'show');
+    u.startAssistant();
+  }, [assistantMode, u.startAssistant]);
+
+  useEffect(() => {
+    if (!assistantMode) return;
+    if (u.phase === 'listening') assistantStage.current = assistantStep(assistantStage.current, 'listen');
+    else if (u.phase === 'thinking' || u.phase === 'speaking') assistantStage.current = assistantStep(assistantStage.current, 'work');
+    else if (u.phase === 'idle' && previousPhase.current !== 'idle' && assistantStage.current !== 'closed') {
+      assistantStage.current = assistantStep(assistantStage.current, 'done');
+      const close = setTimeout(() => void closeAssistant(), 700);
+      previousPhase.current = u.phase;
+      return () => clearTimeout(close);
+    }
+    previousPhase.current = u.phase;
+  }, [assistantMode, closeAssistant, u.phase]);
+
+  useEffect(() => {
+    if (!assistantMode) return;
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') {
+        assistantStage.current = assistantStep(assistantStage.current, 'dismiss');
+        u.stop();
+      }
+    });
+    return () => sub.remove();
+  }, [assistantMode, u.stop]);
+
+  const stopAssistant = () => {
+    assistantStage.current = assistantStep(assistantStage.current, 'stop');
+    u.stop();
+    void closeAssistant();
+  };
 
   useEffect(() => {
     const show = Keyboard.addListener('keyboardDidShow', () => setTyping(true));
@@ -81,11 +140,13 @@ export function Talk({ ai, settings, onAi, onSettings }: Props) {
               {smart ? SERVICES[ai.service].name === 'Other' ? ai.model : SERVICES[ai.service].name : 'Phone commands only'}
             </Text>
           </View>
+          {assistantError ? <Text style={s.assistantError} accessibilityLiveRegion="assertive">{assistantError}</Text> : null}
         </View>
-        {u.lines.length > 0 && <IconButton icon="edit" label="New conversation" onPress={u.clear} />}
-        <IconButton icon="clock" label="Conversation history" onPress={() => setSheet('history')} />
-        {care && <IconButton icon="smartphone" label="Phone care" onPress={() => setSheet('care')} />}
-        <IconButton icon="sliders" label="Settings" onPress={() => setSheet('settings')} />
+        {!assistantMode && u.lines.length > 0 && <IconButton icon="edit" label="New conversation" onPress={u.clear} />}
+        {!assistantMode && <IconButton icon="clock" label="Conversation history" onPress={() => setSheet('history')} />}
+        {!assistantMode && care && <IconButton icon="smartphone" label="Phone care" onPress={() => setSheet('care')} />}
+        {!assistantMode && <IconButton icon="sliders" label="Settings" onPress={() => setSheet('settings')} />}
+        {assistantMode && <IconButton icon="square" label="Stop assistant" filled onPress={stopAssistant} />}
       </View>
 
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
@@ -185,7 +246,7 @@ export function Talk({ ai, settings, onAi, onSettings }: Props) {
             onSubmitEditing={submit}
           />
           {busy && !draft.trim() ? (
-            <IconButton icon="square" label="Stop" filled onPress={u.stop} />
+            <IconButton icon="square" label="Stop" filled onPress={assistantMode ? stopAssistant : u.stop} />
           ) : (
             <IconButton icon="arrow-up" label="Send" filled disabled={!draft.trim()} onPress={submit} />
           )}
@@ -231,6 +292,7 @@ const s = StyleSheet.create({
   orb: { height: '42%' },
   orbSmall: { height: 110 },
   hint: { color: C.muted, fontFamily: MONO, fontSize: 14, textAlign: 'center', paddingHorizontal: 20, paddingVertical: 10 },
+  assistantError: { color: C.accent, fontSize: 12, paddingHorizontal: 20, paddingVertical: 4 },
   start: { paddingHorizontal: 24, paddingBottom: 20, gap: 14, width: '100%', maxWidth: 480, alignSelf: 'center' },
   startText: { color: C.muted, fontSize: 16, lineHeight: 23, textAlign: 'center' },
   log: { paddingHorizontal: 20, paddingVertical: 8, gap: 14, width: '100%', maxWidth: 640, alignSelf: 'center' },

@@ -408,7 +408,9 @@ class Bubble(private val service: Reach) {
       if (Build.VERSION.SDK_INT >= 29) Wake.changed()
       Reach.live?.bubble?.draw()
     }
-    fun shown(context: Context) = context.getSharedPreferences("bubble", Context.MODE_PRIVATE).getBoolean("shown", true)
+    fun shown(context: Context) = context.getSharedPreferences("bubble", Context.MODE_PRIVATE)
+      .getBoolean("shown", !AssistantSettings.isDefault(context))
+    fun refreshAssistantVisibility() { Reach.live?.bubble?.draw() }
     fun setShown(context: Context, on: Boolean) {
       context.getSharedPreferences("bubble", Context.MODE_PRIVATE).edit().putBoolean("shown", on).apply()
       Reach.live?.bubble?.draw()

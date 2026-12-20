@@ -195,6 +195,60 @@ function VoiceTest({ language }: { language: Settings['language'] }) {
   );
 }
 
+function DefaultAssistant({ open }: { open: boolean }) {
+  const native = care;
+  const [isDefault, setIsDefault] = useState(false);
+  const [floating, setFloating] = useState(false);
+  const [note, setNote] = useState('');
+  useEffect(() => {
+    if (!open || !native) return;
+    let active = true;
+    const refresh = () => {
+      void Promise.all([native.assistantIsDefault(), native.bubbleShown()]).then(([selected, shown]) => {
+        if (active) {
+          setIsDefault(selected);
+          setFloating(shown);
+        }
+      }).catch((e) => active && setNote(e instanceof Error ? e.message : 'Could not check assistant settings.'));
+    };
+    refresh();
+    const sub = AppState.addEventListener('change', (state) => state === 'active' && refresh());
+    return () => {
+      active = false;
+      sub.remove();
+    };
+  }, [open, native]);
+  if (!native) return null;
+  const choose = async () => {
+    setNote('');
+    try {
+      await native.openAssistantSettings();
+    } catch (e) {
+      setNote(e instanceof Error ? e.message : 'Could not open assistant settings.');
+    }
+  };
+  const showFloating = async (shown: boolean) => {
+    setNote('');
+    try {
+      await native.showBubble(shown);
+      setFloating(shown);
+    } catch (e) {
+      setNote(e instanceof Error ? e.message : 'Could not change the floating button.');
+    }
+  };
+  return (
+    <View style={s.group}>
+      <Text style={s.title} accessibilityRole="header">Default digital assistant</Text>
+      <Text style={s.help}>{isDefault ? 'Ultron is your phone’s default assistant.' : 'Ultron is not your phone’s default assistant.'}</Text>
+      <Button title="Make Ultron your assistant" quiet onPress={() => void choose()} />
+      <Text style={s.help}>In Android’s Assistant app setting, choose Ultron. Then use your phone’s assistant gesture: long-press power or Home, or swipe from a bottom corner. You can switch back there any time.</Text>
+      <Text style={s.help}>This replaces Google Assistant or Gemini for that gesture. Samsung and Xiaomi may use the side key for a separate assistant shortcut; change that in the phone maker’s button settings if needed.</Text>
+      <Toggle label="Show floating Ultron button" help="Optional shortcut over other apps. It is off by default when Ultron is your default assistant." value={floating} onChange={(shown) => void showFloating(shown)} />
+      {note ? <Text style={s.note} accessibilityLiveRegion="polite">{note}</Text> : null}
+    </View>
+  );
+}
+
 function Field({ label, value, onChange, placeholder, secret, web }: { label: string; value: string; onChange: (v: string) => void; placeholder: string; secret?: boolean; web?: boolean }) {
   return (
     <View style={{ marginBottom: 8 }}>
@@ -313,6 +367,7 @@ export function SettingsSheet({ open, onClose, settings, onChange, ai, onAi, rea
     <Sheet title="Settings" open={open} onClose={onClose}>
       <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
         <Model ai={ai} onAi={onAi} />
+        <DefaultAssistant open={open} />
         <View style={s.group}>
           <Toggle label="Speak the answers" help="In your phone’s own voice." value={settings.speak} onChange={(speak) => set({ speak })} />
           {settings.speak && <VoiceTest language={settings.language} />}

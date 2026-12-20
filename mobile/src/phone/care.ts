@@ -138,6 +138,10 @@ type Native = {
   show(what: string): Promise<void>;
   bubbleShown(): Promise<boolean>;
   showBubble(on: boolean): Promise<void>;
+  assistantIsDefault(): Promise<boolean>;
+  openAssistantSettings(): Promise<void>;
+  isAssistantSession(): Promise<boolean>;
+  finishAssistant(): Promise<void>;
   /** Start or stop getting onBubble. Gives what the owner did there while Ultron was closed. */
   hearBubble(on: boolean): Promise<{ what: string; text: string } | null>;
   /** An Android settings page, or an alarm or timer for the clock app. Fails when the phone lacks it. */

@@ -18,7 +18,7 @@ test('questions are short aloud, and what cannot be undone needs a tap', () => {
 });
 
 test('a locked phone only does what its lock screen offers', () => {
-  for (const s of ['what is my battery', 'pause the music', 'turn on the flashlight']) assert.equal(whileLocked(parseCommand(s)), true, s);
+  for (const s of ['what is my battery', 'pause the music', 'turn up the volume', 'volume 40', 'turn on the flashlight']) assert.equal(whileLocked(parseCommand(s)), true, s);
   for (const s of ['turn off wifi', 'call mum', 'open whatsapp', 'read my messages', 'what is on my calendar today', 'who is the president']) assert.equal(whileLocked(parseCommand(s)), false, s);
 });
 
