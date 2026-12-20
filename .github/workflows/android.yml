@@ -71,7 +71,7 @@ jobs:
           if [ -z "${SDK_MANAGER}" ]; then
             SDK_MANAGER="${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
             if [ ! -x "${SDK_MANAGER}" ]; then
-              SDK_MANAGER="$(find "${SDK_ROOT}" -type -f -name sdkmanager -perm -111 2>/dev/null | sort | head -n 1)"
+              SDK_MANAGER="$(find "${SDK_ROOT}" -type f -name sdkmanager -perm -111 2>/dev/null | sort | head -n 1)"
             fi
           fi
           test -n "${SDK_MANAGER}" || { echo "sdkmanager was not found"; exit 1; }
