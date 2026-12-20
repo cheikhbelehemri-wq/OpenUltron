@@ -134,6 +134,8 @@ jobs:
               raise SystemExit("Voice interaction metadata has an invalid session service")
           if voice.get(namespace + "recognitionService") not in required_services:
               raise SystemExit("Voice interaction metadata has an invalid recognition service")
+          if voice.get(namespace + "supportsLaunchVoiceAssistFromKeyguard") != "true":
+              raise SystemExit("Voice interaction metadata must allow launching from keyguard")
 
           network = ElementTree.parse(android / "res/xml/network_security_config.xml").getroot()
           base = network.find("base-config")
