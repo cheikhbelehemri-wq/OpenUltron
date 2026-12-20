@@ -50,7 +50,7 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
         with:
-          packages: ''
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
 
       - name: Install Node dependencies
         run: npm ci
@@ -59,33 +59,17 @@ jobs:
         run: npm run wake
 
       - name: Generate native Android project
-        run: npx expo prebuild --platform android --non-interactive
+        run: CI=1 npx expo prebuild --platform android
 
-      - name: Accept Android SDK licenses and install build packages
+      - name: Verify Android SDK build packages
         shell: bash
         run: |
           set -euo pipefail
-
-          SDK_MANAGER="$(command -v sdkmanager || true)"
-          if [ -z "${SDK_MANAGER}" ]; then
-            SDK_MANAGER="${ANDROID_SDK_ROOT:+$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager}"
-            if [ ! -x "${SDK_MANAGER}" ]; then
-              SDK_MANAGER="$(find "${ANDROID_SDK_ROOT:-/opt/android-sdk}" -type f -name sdkmanager -perm -111 2>/dev/null | sort | head -n 1)"
-            fi
-          fi
-          test -n "${SDK_MANAGER}" || { echo "sdkmanager was not found"; exit 1; }
-
-          mkdir -p "$ANDROID_SDK_ROOT/licenses"
-          "$SDK_MANAGER" --licenses </dev/null >/dev/null 2>&1 || true
 
           COMPILE_SDK="$(grep -RhoE "compileSdk[^0-9]*[0-9]+" android/app/build.gradle android/build.gradle android/*.gradle 2>/dev/null | grep -oE '[0-9]+$' | sort -n | tail -n 1)"
           COMPILE_SDK="${COMPILE_SDK:-36}"
           echo "android.compileSdk=$COMPILE_SDK" >> "$GITHUB_OUTPUT"
 
-          "$SDK_MANAGER" --install \
-            "platform-tools" \
-            "platforms;android-${COMPILE_SDK}" \
-            "build-tools;${COMPILE_SDK}.0.0"
           test -d "${ANDROID_SDK_ROOT}/platforms/android-${COMPILE_SDK}"
 
           BUILD_TOOLS_DIR="$(find "${ANDROID_SDK_ROOT}/build-tools" -mindepth 1 -maxdepth 1 -type d -name "${COMPILE_SDK}.*" | sort -V | tail -n 1)"
