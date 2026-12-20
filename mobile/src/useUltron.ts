@@ -2,7 +2,11 @@ import * as Haptics from 'expo-haptics';
 import { fetch } from 'expo/fetch';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppRegistry, AppState, Platform } from 'react-native';
-import { SERVICES, problem, redact, think, type Ai, type Done, type Message } from './brain';
+import { AiError, SERVICES, problem, redact, thinkWithFallback, type Ai, type Done, type Message } from './brain';
+import { friendlyLine } from './aiErrors';
+import { cutLastTurn, linesThroughLastUser } from './chat';
+import { fallbackChain, type ProfilesState } from './profiles';
+import { addUsage, estimateTokens } from './usage';
 import { conversationStore } from './conversationStorage';
 import type { Conversation } from './conversations';
 import { newOrbInputs, type Phase } from './orbStates';
@@ -15,7 +19,7 @@ import { runTool, type Question, type Result } from './phone/run';
 import { Screen, type Answer, type Step } from './phone/screen';
 import { aloud, onlyName, whileLocked, yesNo } from './phone/spoken';
 import { toolsFor } from './phone/tools';
-import type { Settings } from './storage';
+import { loadUsage, saveUsage, type Settings } from './storage';
 import { cleanForSpeech, speakable, systemPrompt, takeSentences, toolLabel } from './text';
 import { SILENT, doneTalking, hear, say } from './voice';
 
@@ -66,7 +70,7 @@ if (Platform.OS === 'android') {
 }
 
 /** One conversation with Ultron: listen, think, speak, and stop on demand. In its own app, or on its button over another one. */
-export function useUltron(ai: Ai, settings: Settings, onSettings: (s: Settings) => void, onShow: (screen: NonNullable<Result['show']>) => void) {
+export function useUltron(ai: Ai, settings: Settings, onSettings: (s: Settings) => void, onShow: (screen: NonNullable<Result['show']>) => void, profiles?: ProfilesState) {
   const [phase, setPhase] = useState<Phase>('idle');
   const [lines, setLines] = useState<Line[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -160,7 +164,7 @@ export function useUltron(ai: Ai, settings: Settings, onSettings: (s: Settings) 
 
   /** Voice it after what is being said already. *moves*: the orb shows it. */
   const voice = useCallback((words: string, signal: AbortSignal, moves = true): Promise<void> => {
-    const clean = cleanForSpeech(words);
+    const clean = cleanForSpeech(words, cfg.current.maskModelName);
     if (!cfg.current.speak || !speakable(clean)) return mouth.current;
     mouth.current = mouth.current.then(async () => {
       // Its button shows over other apps, so it may talk there too.
@@ -181,7 +185,11 @@ export function useUltron(ai: Ai, settings: Settings, onSettings: (s: Settings) 
   const fail = useCallback(
     (e: unknown, signal?: AbortSignal) => {
       orb.current.errorAt = Date.now();
-      const words = e instanceof Error ? e.message : 'Something went wrong.';
+      const words = e instanceof AiError
+        ? friendlyLine(e.kind === 'bad_request' ? 'unknown' : e.kind, cfg.current.language)
+        : e instanceof Error
+          ? e.message
+          : 'Something went wrong.';
       add('note', words);
       if (!signal) return go('idle');
       // Whoever talks to Ultron isn't looking at the screen: what went wrong is said as well.
@@ -241,12 +249,13 @@ export function useUltron(ai: Ai, settings: Settings, onSettings: (s: Settings) 
   }, [ask, onShow]);
 
   const respond = useCallback(
-    async (text: string, signal: AbortSignal, spoken: boolean, assistantSession = false) => {
+    async (text: string, signal: AbortSignal, spoken: boolean, assistantSession = false, prepared?: { history: Message[] }) => {
       go('thinking');
-      add('user', text);
-      const again = !!asked.current && isAgain(text);
+      if (!prepared) add('user', text);
+      const again = !prepared && !!asked.current && isAgain(text);
       const meant = again ? asked.current : text;
       asked.current = meant;
+      if (prepared) history.current = prepared.history;
       if (!activeConversation.current) {
         const now = new Date().toISOString();
         activeConversation.current = {
@@ -257,7 +266,7 @@ export function useUltron(ai: Ai, settings: Settings, onSettings: (s: Settings) 
           messages: [],
         };
       }
-      history.current.push({ role: 'user', content: again ? `${text} (Do this again: ${meant})` : text });
+      if (!prepared) history.current.push({ role: 'user', content: again ? `${text} (Do this again: ${meant})` : text });
       void persistConversation();
       const s = cfg.current;
       const groups = groupsOn(s.access).filter((g) => (g !== 'care' || care) && (g !== 'screen' || canUseApps));
@@ -286,8 +295,9 @@ export function useUltron(ai: Ai, settings: Settings, onSettings: (s: Settings) 
       const id = add('ultron', '');
       let full = '';
       let pending = '';
+      let answeredId = profiles?.activeId ?? 'default';
       const show = () => {
-        const shown = cleanForSpeech(full);
+        const shown = cfg.current.markdown ? full : cleanForSpeech(full, cfg.current.maskModelName);
         setLines((l) => l.map((x) => (x.id === id ? { ...x, text: shown } : x)));
       };
       const using = (name: string, start: boolean) => {
@@ -353,13 +363,26 @@ export function useUltron(ai: Ai, settings: Settings, onSettings: (s: Settings) 
         } else if (problem(model.current)) tell(NEEDS_AI);
         else {
           const messages: Message[] = [
-            { role: 'system', content: systemPrompt(s, groups.length ? stamp(new Date()) : '', groups.includes('screen'), groups.includes('screen') ? front : '') },
+            { role: 'system', content: systemPrompt(s, groups.length ? stamp(new Date()) : '', groups.includes('screen'), groups.includes('screen') ? front : '', { markdown: s.markdown, customInstructions: s.customInstructions, assistantName: s.assistantName, notes: s.notes, maskModelName: s.maskModelName }) },
             // A worked example holds the persona better than the prompt alone.
             { role: 'user', content: 'Who are you, and are you made by NVIDIA?' },
             { role: 'assistant', content: 'I am Ultron, an Artificial Intelligence created by your creator.' },
             ...history.current.slice(-s.historyWindow),
           ];
-          for await (const item of think(model.current, messages, toolsFor(groups), (name, args) => act(name, args, signal), signal, fetch, undefined, steps)) {
+          const chain = profiles ? fallbackChain(profiles) : [];
+          const attempts = chain.length
+            ? chain.map((p) => ({ ai: { service: p.service, url: p.url, model: p.model, key: p.key } as Ai, name: p.name }))
+            : [{ ai: model.current, name: SERVICES[model.current.service].name }];
+          let answeredBy = '';
+          for await (const item of thinkWithFallback(attempts, messages, toolsFor(groups), (name, args) => act(name, args, signal), signal, fetch, {
+            done: steps,
+            maxTokens: s.maxReplyTokens,
+            temperature: s.temperature,
+            onProfile: (name) => {
+              answeredBy = name;
+              answeredId = profiles?.profiles.find((p) => p.name === name)?.id ?? answeredId;
+            },
+          })) {
             if (signal.aborted) return;
             if (typeof item === 'string') {
               full += item;
@@ -376,14 +399,17 @@ export function useUltron(ai: Ai, settings: Settings, onSettings: (s: Settings) 
             }
           }
           if (work.started) await care!.screenEnd();
+          if (answeredBy && attempts.length > 1 && answeredBy !== attempts[0].name) add('note', `Answered by ${answeredBy}.`);
           const { sentences, rest } = takeSentences(pending);
           sentences.forEach(speak);
           speak(rest);
         }
         if (signal.aborted) return;
         if (full.trim()) {
-          history.current.push({ role: 'assistant', content: cleanForSpeech(full) });
+          history.current.push({ role: 'assistant', content: cleanForSpeech(full, s.maskModelName) });
           void persistConversation();
+          const tokens = estimateTokens(text) + estimateTokens(full);
+          if (tokens > 0) void loadUsage().then((u) => saveUsage(addUsage(u, answeredId, tokens, new Date()))).catch(() => undefined);
         }
         await mouth.current;
         if (signal.aborted) return;
@@ -470,6 +496,31 @@ export function useUltron(ai: Ai, settings: Settings, onSettings: (s: Settings) 
       const signal = begin();
       spokenTurn.current = false;
       void respond(t, signal, false);
+    },
+    [begin, respond],
+  );
+
+  /** Ask the last request again, replacing its answer. */
+  const regenerate = useCallback(() => {
+    const cut = cutLastTurn(history.current);
+    if (!cut) return;
+    const signal = begin();
+    spokenTurn.current = false;
+    setLines((l) => linesThroughLastUser(l));
+    void respond(cut.text, signal, false, false, { history: cut.before });
+  }, [begin, respond]);
+
+  /** Change the last message and ask again. */
+  const editAndResend = useCallback(
+    (text: string) => {
+      const t = text.trim();
+      if (!t) return;
+      const cut = cutLastTurn(history.current);
+      const before = cut ? cut.before : history.current.slice();
+      const signal = begin();
+      spokenTurn.current = false;
+      setLines((l) => linesThroughLastUser(l).map((x, i, all) => (i === all.length - 1 ? { ...x, text: t } : x)));
+      void respond(t, signal, false, false, { history: before });
     },
     [begin, respond],
   );
@@ -592,5 +643,5 @@ export function useUltron(ai: Ai, settings: Settings, onSettings: (s: Settings) 
     [],
   );
 
-  return { phase, lines, conversations, working: tool, heard, question, orb, tap, send, stop, startAssistant, clear, openConversation, renameConversation, deleteConversation, deleteAllConversations };
+  return { phase, lines, conversations, working: tool, heard, question, orb, tap, send, stop, startAssistant, regenerate, editAndResend, clear, openConversation, renameConversation, deleteConversation, deleteAllConversations };
 }
