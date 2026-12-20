@@ -17,7 +17,9 @@ import android.service.voice.VoiceInteractionSessionService
 
 /** Default assistant entry point. All conversational work remains in the React Native app. */
 class UltronVoiceInteractionService : VoiceInteractionService() {
-  override fun onNewSession(args: Bundle): VoiceInteractionSession = UltronSession(this)
+  override fun onLaunchVoiceAssistFromKeyguard() {
+    startActivity(assistantActivityIntent(this))
+  }
 }
 
 class UltronVoiceInteractionSessionService : VoiceInteractionSessionService() {
@@ -28,11 +30,7 @@ class UltronSession(context: Context) : VoiceInteractionSession(context) {
   override fun onShow(args: Bundle?, showFlags: Int) {
     super.onShow(args, showFlags)
     AssistantSessionState.sessionShown(context)
-    startAssistantActivity(
-      Intent().setComponent(ComponentName(context.packageName, "${context.packageName}.AssistantActivity"))
-        .setAction(AssistantSessionState.ACTION)
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-    )
+    startAssistantActivity(assistantActivityIntent(context))
   }
 
   override fun onHide() {
@@ -40,6 +38,11 @@ class UltronSession(context: Context) : VoiceInteractionSession(context) {
     AssistantSessionState.sessionHidden(context)
   }
 }
+
+private fun assistantActivityIntent(context: Context): Intent =
+  Intent().setComponent(ComponentName(context.packageName, "${context.packageName}.AssistantActivity"))
+    .setAction(AssistantSessionState.ACTION)
+    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
 
 /** A deliberately non-transcribing stub; Android's system recognition is not proxied by Ultron. */
 class UltronRecognitionService : RecognitionService() {

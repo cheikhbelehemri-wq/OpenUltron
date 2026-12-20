@@ -65,7 +65,7 @@ class AssistantActivity : MainActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     window.setDimAmount(0.42f)
-    window.setFinishOnTouchOutside(true)
+    setFinishOnTouchOutside(true)
     AssistantSessionState.activityStarted(this)
   }
 
@@ -90,7 +90,7 @@ class AssistantActivity : MainActivity() {
     <item name="android:windowCloseOnTouchOutside">true</item>
     <item name="android:windowBackground">@android:color/transparent</item>
     <item name="android:backgroundDimEnabled">true</item>
-    <item name="android:windowDimAmount">0.42</item>
+    <item name="android:backgroundDimAmount">0.42</item>
     <item name="android:windowActionModeOverlay">true</item>
     <item name="android:colorAccent">#ff2a1f</item>
   </style>

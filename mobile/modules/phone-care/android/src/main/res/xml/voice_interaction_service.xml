@@ -3,5 +3,5 @@
     android:sessionService="expo.modules.phonecare.UltronVoiceInteractionSessionService"
     android:recognitionService="expo.modules.phonecare.UltronRecognitionService"
     android:supportsAssist="true"
-    android:supportsLaunchFromKeyguard="true"
+    android:supportsLaunchVoiceAssistFromKeyguard="true"
     android:settingsActivity="com.openultron.mobile.MainActivity" />
