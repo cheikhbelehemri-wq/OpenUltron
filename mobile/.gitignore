@@ -1,4 +1,4 @@
-# Learn more https://docs.github.com/en/get-started/getting-started-with-git/ignoring-files
+# Learn more https://docs.github.com/en/get-started/getting-started-with-git
 
 # dependencies
 node_modules/
@@ -38,7 +38,14 @@ yarn-error.*
 
 # generated native folders
 /ios
-/android
+/android/*
+!/android/gradlew
+!/android/gradle/
+/android/gradle/*
+!/android/gradle/wrapper/
+/android/gradle/wrapper/*
+!/android/gradle/wrapper/gradle-wrapper.jar
+!/android/gradle/wrapper/gradle-wrapper.properties
 
 # build output of the local native modules
 /modules/*/android/build/
