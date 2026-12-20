@@ -12,6 +12,7 @@ import { useUltron } from '../useUltron';
 import { Care } from './Care';
 import { ReachSheet, useReach } from './Reach';
 import { SettingsSheet } from './Settings';
+import { HistorySheet } from './History';
 
 /** The pages of Phone care that an answer can open. */
 const PAGES = { care: 'clean', built_in: 'built', speed: 'speed' } as const;
@@ -20,7 +21,7 @@ type Props = { ai: Ai; settings: Settings; onAi: (a: Ai) => void; onSettings: (s
 
 export function Talk({ ai, settings, onAi, onSettings }: Props) {
   const [draft, setDraft] = useState('');
-  const [sheet, setSheet] = useState<keyof typeof PAGES | 'settings' | 'reach' | null>(null);
+  const [sheet, setSheet] = useState<keyof typeof PAGES | 'settings' | 'reach' | 'history' | null>(null);
   const u = useUltron(ai, settings, onSettings, setSheet);
   const reach = useReach();
   const [calls, setCalls] = useState(true); // it hears "Hey Ultron"
@@ -82,6 +83,7 @@ export function Talk({ ai, settings, onAi, onSettings }: Props) {
           </View>
         </View>
         {u.lines.length > 0 && <IconButton icon="edit" label="New conversation" onPress={u.clear} />}
+        <IconButton icon="clock" label="Conversation history" onPress={() => setSheet('history')} />
         {care && <IconButton icon="smartphone" label="Phone care" onPress={() => setSheet('care')} />}
         <IconButton icon="sliders" label="Settings" onPress={() => setSheet('settings')} />
       </View>
@@ -134,7 +136,7 @@ export function Talk({ ai, settings, onAi, onSettings }: Props) {
           >
             {u.lines.map((l) =>
               l.text ? (
-                <Text key={l.id} style={s[l.role]} selectable>
+                <Text key={l.id} style={[s[l.role], /[\u0600-\u06ff]/u.test(l.text) && s.arabic]} selectable>
                   {l.text}
                 </Text>
               ) : null,
@@ -172,12 +174,12 @@ export function Talk({ ai, settings, onAi, onSettings }: Props) {
 
         <View style={s.bar}>
           <TextInput
-            style={s.input}
             value={draft}
             onChangeText={setDraft}
             placeholder="Message Ultron"
             placeholderTextColor={C.muted}
             accessibilityLabel="Message Ultron"
+            style={[s.input, /[\u0600-\u06ff]/u.test(draft) && s.arabic]}
             returnKeyType="send"
             submitBehavior="submit"
             onSubmitEditing={submit}
@@ -201,6 +203,18 @@ export function Talk({ ai, settings, onAi, onSettings }: Props) {
         onChange={onSettings}
         ai={ai}
         onAi={onAi}
+      />
+      <HistorySheet
+        open={sheet === 'history'}
+        conversations={u.conversations}
+        onClose={() => setSheet(null)}
+        onOpen={(conversation) => {
+          u.openConversation(conversation);
+          setSheet(null);
+        }}
+        onRename={(id, title) => void u.renameConversation(id, title)}
+        onDelete={(id) => void u.deleteConversation(id)}
+        onDeleteAll={() => void u.deleteAllConversations()}
       />
     </SafeAreaView>
   );
@@ -229,4 +243,5 @@ const s = StyleSheet.create({
   confirm: { flexDirection: 'row', gap: 10 },
   bar: { flexDirection: 'row', alignItems: 'center', gap: 6, margin: 12, padding: 5, paddingLeft: 16, borderRadius: 19, borderWidth: 1, borderColor: C.line, backgroundColor: C.panel },
   input: { flex: 1, minWidth: 0, height: 48, color: C.text, fontSize: 16 },
+  arabic: { writingDirection: 'rtl', textAlign: 'right' },
 });

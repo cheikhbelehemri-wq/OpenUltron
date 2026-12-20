@@ -10,6 +10,8 @@ export type Settings = {
   language: Language;
   style: ReplyStyle;
   callMe: string;
+  saveHistory: boolean;
+  historyWindow: number;
   /** Listen again after each spoken reply. */
   handsFree: boolean;
   /** What on this phone Ultron may use. The system asks for its own permission too, on first use. */
@@ -23,6 +25,8 @@ export const DEFAULTS: Settings = {
   language: 'en',
   style: 'short',
   callMe: 'sir',
+  saveHistory: true,
+  historyWindow: 12,
   handsFree: true,
   access: { apps: true, alarms: true, contacts: true, calendar: true, messages: true, location: true, clipboard: true, care: true, screen: true },
   apps: [],
@@ -54,6 +58,7 @@ export const loadSettings = async (): Promise<Settings> => {
   const saved = await read<Partial<Settings>>('ultron.settings');
   // Before *apps* was there, working in other apps needed another app, and was off for nearly everyone.
   const access = { ...DEFAULTS.access, ...saved?.access, ...(saved && !saved.apps ? { screen: true } : {}) };
-  return { ...DEFAULTS, ...saved, access };
+  const historyWindow = [6, 12, 24, 40].includes(saved?.historyWindow ?? DEFAULTS.historyWindow) ? saved?.historyWindow ?? DEFAULTS.historyWindow : DEFAULTS.historyWindow;
+  return { ...DEFAULTS, ...saved, historyWindow, access };
 };
 export const saveSettings = (s: Settings) => write('ultron.settings', s);

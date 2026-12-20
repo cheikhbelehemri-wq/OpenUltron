@@ -2,7 +2,9 @@ import * as Haptics from 'expo-haptics';
 import { fetch } from 'expo/fetch';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppRegistry, AppState, Platform } from 'react-native';
-import { SERVICES, problem, think, type Ai, type Done, type Message } from './brain';
+import { SERVICES, problem, redact, think, type Ai, type Done, type Message } from './brain';
+import { conversationStore } from './conversationStorage';
+import type { Conversation } from './conversations';
 import { newOrbInputs, type Phase } from './orbStates';
 import { allowed, groupsOn, parseCommand, stamp, type Args } from './phone/commands';
 import { findApp } from './phone/apps';
@@ -22,12 +24,16 @@ export type Line = { id: number; role: 'user' | 'ultron' | 'note'; text: string 
 /** A change to the phone waiting for the owner's tap. */
 export type Pending = Question & { answer: (yes: Answer) => void };
 
-const HISTORY = 12;
 const ANSWER_MS = 90_000; // an unanswered question counts as no
 const NEEDS_AI = 'For that I need an AI model. Add one in Settings; until then I can do simple phone commands.';
 
 const SLOW_MS = 2500; // before Ultron says that it is on it
-const MOMENT = { en: ['One moment.', 'On it.', 'Let me see.'], hi: ['एक पल।', 'अभी करता हूँ।', 'देखता हूँ।'] };
+const MOMENT: Record<Settings['language'], string[]> = {
+  en: ['One moment.', 'On it.', 'Let me see.'],
+  hi: ['एक पल।', 'अभी करता हूँ।', 'देखता हूँ।'],
+  ar: ['لحظة واحدة.', 'سأفعل ذلك.', 'دعني أتحقق.'],
+  auto: ['One moment.', 'On it.', 'Let me see.'],
+};
 
 /**
  * What made Ultron listen. *tap*: the owner. *again*: the conversation goes on by itself.
@@ -63,6 +69,7 @@ if (Platform.OS === 'android') {
 export function useUltron(ai: Ai, settings: Settings, onSettings: (s: Settings) => void, onShow: (screen: NonNullable<Result['show']>) => void) {
   const [phase, setPhase] = useState<Phase>('idle');
   const [lines, setLines] = useState<Line[]>([]);
+  const [conversations, setConversations] = useState<Conversation[]>([]);
   const [tool, setTool] = useState(''); // the tool in use, in words
   const [heard, setHeard] = useState(''); // what is being said right now
   const [question, setQuestion] = useState<Pending | null>(null); // a change waits for a yes
@@ -74,6 +81,7 @@ export function useUltron(ai: Ai, settings: Settings, onSettings: (s: Settings) 
   const model = useRef(ai);
   model.current = ai;
   const history = useRef<Message[]>([]);
+  const activeConversation = useRef<Conversation | null>(null);
   const turn = useRef<AbortController | null>(null); // the turn in progress; aborting it stops everything
   const lineId = useRef(0);
   const screen = useRef<Screen | null>(null); // the work in other apps, in this turn
@@ -86,6 +94,10 @@ export function useUltron(ai: Ai, settings: Settings, onSettings: (s: Settings) 
   const unheard = useRef<AbortSignal | null>(null); // the turn in which speaking failed: no more tries in it
   const silent = useRef(''); // why the owner can't hear Ultron; told once
   const fresh = useRef(false); // the last turn wasn't seen in Ultron's own app
+
+  useEffect(() => {
+    void conversationStore.load().then(setConversations);
+  }, []);
 
   useEffect(() => {
     const look = () => void care?.apps(false).then((all) => (installed.current = all.filter((a) => a.opens || a.frozen)), () => undefined);
@@ -109,6 +121,23 @@ export function useUltron(ai: Ai, settings: Settings, onSettings: (s: Settings) 
     setLines((l) => [...l.slice(-80), { id, role, text }]);
     return id;
   }, []);
+
+  const persistConversation = useCallback(async () => {
+    const active = activeConversation.current;
+    if (!active || !cfg.current.saveHistory) return;
+    const saved: Conversation = {
+      ...active,
+      updatedAt: new Date().toISOString(),
+      messages: history.current.filter((m): m is Message & { role: 'user' | 'assistant' } => m.role === 'user' || m.role === 'assistant')
+        .map(({ role, content }) => ({ role, content: redact(content) })),
+    };
+    activeConversation.current = saved;
+    try {
+      setConversations(await conversationStore.upsert(saved));
+    } catch (e) {
+      add('note', `I couldn’t save this conversation: ${e instanceof Error ? e.message : 'storage error.'}`);
+    }
+  }, [add]);
 
   /** Start a new turn; whatever was going on stops. */
   const begin = useCallback(() => {
@@ -137,7 +166,7 @@ export function useUltron(ai: Ai, settings: Settings, onSettings: (s: Settings) 
       // Its button shows over other apps, so it may talk there too.
       if (signal.aborted || unheard.current === signal || (AppState.currentState === 'background' && !(await reachOn()))) return;
       if (moves) go('speaking');
-      const how = await say(clean, signal);
+      const how = await say(clean, cfg.current.language, signal);
       if (how === 'said') silent.current = '';
       const why = SILENT[how];
       if (why) unheard.current = signal;
@@ -193,7 +222,7 @@ export function useUltron(ai: Ai, settings: Settings, onSettings: (s: Settings) 
             if (ears.signal.aborted) return;
             const meant = yesNo(said);
             if (meant !== null) return answer(meant === 'always' && !q.always ? true : meant);
-            if (i === 0) await voice(cfg.current.language === 'hi' ? 'हाँ या नहीं?' : 'Sorry, yes or no?', ears.signal, false);
+            if (i === 0) await voice(cfg.current.language === 'hi' ? 'हाँ या नहीं?' : cfg.current.language === 'ar' ? 'نعم أم لا؟' : 'Sorry, yes or no?', ears.signal, false);
           }
         })();
       }),
@@ -218,7 +247,18 @@ export function useUltron(ai: Ai, settings: Settings, onSettings: (s: Settings) 
       const again = !!asked.current && isAgain(text);
       const meant = again ? asked.current : text;
       asked.current = meant;
+      if (!activeConversation.current) {
+        const now = new Date().toISOString();
+        activeConversation.current = {
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+          title: redact(text).trim().slice(0, 80) || 'New conversation',
+          createdAt: now,
+          updatedAt: now,
+          messages: [],
+        };
+      }
       history.current.push({ role: 'user', content: again ? `${text} (Do this again: ${meant})` : text });
+      void persistConversation();
       const s = cfg.current;
       const groups = groupsOn(s.access).filter((g) => (g !== 'care' || care) && (g !== 'screen' || canUseApps));
       const { service, url } = model.current;
@@ -317,7 +357,7 @@ export function useUltron(ai: Ai, settings: Settings, onSettings: (s: Settings) 
             // A worked example holds the persona better than the prompt alone.
             { role: 'user', content: 'Who are you, and are you made by NVIDIA?' },
             { role: 'assistant', content: 'I am Ultron, an Artificial Intelligence created by your creator.' },
-            ...history.current.slice(-HISTORY),
+            ...history.current.slice(-s.historyWindow),
           ];
           for await (const item of think(model.current, messages, toolsFor(groups), (name, args) => act(name, args, signal), signal, fetch, undefined, steps)) {
             if (signal.aborted) return;
@@ -341,7 +381,10 @@ export function useUltron(ai: Ai, settings: Settings, onSettings: (s: Settings) 
           speak(rest);
         }
         if (signal.aborted) return;
-        if (full.trim()) history.current.push({ role: 'assistant', content: cleanForSpeech(full) });
+        if (full.trim()) {
+          history.current.push({ role: 'assistant', content: cleanForSpeech(full) });
+          void persistConversation();
+        }
         await mouth.current;
         if (signal.aborted) return;
         if (!full.trim()) throw new Error('The AI model gave no answer. Try again, or pick another one in Settings.');
@@ -360,7 +403,7 @@ export function useUltron(ai: Ai, settings: Settings, onSettings: (s: Settings) 
         setLines((l) => l.filter((x) => x.id !== id || x.text)); // no empty bubbles
       }
     },
-    [act, add, ask, fail, go, voice],
+    [act, add, ask, fail, go, persistConversation, voice],
   );
 
   const listen = useCallback(async (how: How = 'tap') => {
@@ -371,8 +414,8 @@ export function useUltron(ai: Ai, settings: Settings, onSettings: (s: Settings) 
       setTool('Getting ready');
     }
     try {
-      const hindi = cfg.current.language === 'hi';
-      if (how === 'called') await voice(hindi ? 'जी?' : 'Yes?', signal, false);
+      const language = cfg.current.language;
+      if (how === 'called') await voice(language === 'hi' ? 'जी?' : language === 'ar' ? 'نعم؟' : 'Yes?', signal, false);
       if (signal.aborted) return;
       let said = await hear(cfg.current.language, signal, {
         start: () => {
@@ -388,7 +431,7 @@ export function useUltron(ai: Ai, settings: Settings, onSettings: (s: Settings) 
       if (how === 'called' && onlyName(said)) said = '';
       if (said && care && (await care.locked().catch(() => false)) && !whileLocked(parseCommand(said))) {
         go('thinking');
-        await voice(hindi ? 'फ़ोन अनलॉक कीजिए, फिर मैं यह करता हूँ।' : 'Unlock your phone and I’ll do it.', signal, false);
+        await voice(language === 'hi' ? 'फ़ोन अनलॉक कीजिए, फिर मैं यह करता हूँ।' : language === 'ar' ? 'افتح قفل الهاتف، ثم سأتابع.' : 'Unlock your phone and I’ll do it.', signal, false);
         const open = await care.unlocked(UNLOCK_S).catch(() => false);
         if (signal.aborted) return;
         if (!open) {
@@ -399,7 +442,7 @@ export function useUltron(ai: Ai, settings: Settings, onSettings: (s: Settings) 
       // Silence after the owner's own tap gets an answer. Otherwise it only ends the conversation.
       if (said) await respond(said, signal, true);
       else if (how !== 'tap') go('idle');
-      else throw new Error(cfg.current.language === 'hi' ? 'मैंने कुछ नहीं सुना। फिर से टैप करके बोलिए।' : 'I didn’t hear anything. Tap and say it again.');
+      else throw new Error(cfg.current.language === 'hi' ? 'मैंने कुछ नहीं सुना। फिर से टैप करके बोलिए।' : cfg.current.language === 'ar' ? 'لم أسمع شيئًا. اضغط وتحدث مرة أخرى.' : 'I didn’t hear anything. Tap and say it again.');
     } catch (e) {
       if (!signal.aborted) fail(e, signal);
     }
@@ -430,9 +473,44 @@ export function useUltron(ai: Ai, settings: Settings, onSettings: (s: Settings) 
   const clear = useCallback(() => {
     stop();
     history.current = [];
+    activeConversation.current = null;
     asked.current = '';
     setLines([]);
   }, [stop]);
+
+  const openConversation = useCallback((conversation: Conversation) => {
+    stop();
+    activeConversation.current = conversation;
+    history.current = conversation.messages.map(({ role, content }) => ({ role, content: redact(content) }));
+    asked.current = '';
+    setLines(conversation.messages.map((m) => ({ id: ++lineId.current, role: m.role === 'user' ? 'user' : 'ultron', text: m.content })));
+  }, [stop]);
+
+  const renameConversation = useCallback(async (id: string, title: string) => {
+    try {
+      setConversations(await conversationStore.rename(id, title));
+    } catch (e) {
+      add('note', `I couldn’t rename that conversation: ${e instanceof Error ? e.message : 'storage error.'}`);
+    }
+  }, [add]);
+
+  const deleteConversation = useCallback(async (id: string) => {
+    try {
+      setConversations(await conversationStore.remove(id));
+      if (activeConversation.current?.id === id) clear();
+    } catch (e) {
+      add('note', `I couldn’t delete that conversation: ${e instanceof Error ? e.message : 'storage error.'}`);
+    }
+  }, [add, clear]);
+
+  const deleteAllConversations = useCallback(async () => {
+    try {
+      setConversations(await conversationStore.clear());
+      clear();
+    } catch (e) {
+      add('note', `I couldn’t delete conversation history: ${e instanceof Error ? e.message : 'storage error.'}`);
+    }
+  }, [add, clear]);
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (s) => {
@@ -510,5 +588,5 @@ export function useUltron(ai: Ai, settings: Settings, onSettings: (s: Settings) 
     [],
   );
 
-  return { phase, lines, working: tool, heard, question, orb, tap, send, stop, clear };
+  return { phase, lines, conversations, working: tool, heard, question, orb, tap, send, stop, clear, openConversation, renameConversation, deleteConversation, deleteAllConversations };
 }

@@ -1,6 +1,6 @@
 /** Words in and out: the persona prompt, speech clean-up, sentences. */
 
-export type Language = 'en' | 'hi';
+export type Language = 'en' | 'hi' | 'ar' | 'auto';
 export type ReplyStyle = 'short' | 'detailed';
 
 /** *clock* is the phone's local time when Ultron may use the phone, or empty when it may not. *apps*: it may work inside other apps. *at*: the app in front. */
@@ -12,7 +12,11 @@ export function systemPrompt(o: { style: ReplyStyle; language: Language; callMe:
   const language =
     o.language === 'hi'
       ? 'Reply in simple spoken Hindi written in Devanagari script (keep English tech words in Latin letters).'
-      : 'Always reply in English, even if the user mixes in Hindi words.';
+      : o.language === 'ar'
+        ? "Reply in clear Modern Standard Arabic, or the user's dialect if they use one. Keep technical names in Latin letters."
+        : o.language === 'auto'
+          ? 'Reply in the language the user wrote in. For Arabic, use clear Modern Standard Arabic or the user’s dialect, and keep technical names in Latin letters.'
+          : 'Always reply in English, even if the user mixes in Hindi or Arabic words.';
   return (
     'Your name is Ultron: a calm, confident, precise and highly capable personal AI assistant. You are speaking out loud. ' +
     'Never call yourself Nemotron, Qwen, Gemma or any model name, and never mention NVIDIA, Google or who trained you. ' +
@@ -63,6 +67,21 @@ export function takeSentences(text: string): { sentences: string[]; rest: string
 
 /** True when there is something to say aloud (any script, not just Latin). */
 export const speakable = (text: string) => /[\p{L}\p{N}]/u.test(text);
+
+/** Language indicated by the writing system; useful for speech in mixed-language replies. */
+export function scriptLanguage(text: string): Exclude<Language, 'auto'> {
+  if (/[\u0600-\u06ff]/u.test(text)) return 'ar';
+  if (/[\u0900-\u097f]/u.test(text)) return 'hi';
+  return 'en';
+}
+
+/** Speech-recognition locale; an unsupported device locale falls back to English. */
+export function speechTag(language: Language, deviceLocale = Intl.DateTimeFormat().resolvedOptions().locale): string {
+  if (language === 'hi') return 'hi-IN';
+  if (language === 'ar') return /^ar-[A-Z]{2}$/i.test(deviceLocale) ? deviceLocale : 'ar-SA';
+  if (language === 'auto' && /^(?:ar|hi|en)-[A-Z]{2}$/i.test(deviceLocale)) return deviceLocale;
+  return /^en-[A-Z]{2}$/i.test(deviceLocale) ? deviceLocale : 'en-US';
+}
 
 const TOOL_LABELS: Record<string, string> = {
   phone_web_search: 'Opening a web search',

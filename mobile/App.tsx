@@ -1,6 +1,6 @@
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useState } from 'react';
-import { View } from 'react-native';
+import { I18nManager, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { NO_AI, type Ai } from './src/brain';
 import { Talk } from './src/screens/Talk';
@@ -16,6 +16,8 @@ export default function App() {
     void Promise.all([loadAi(), loadSettings()]).then(([a, s]) => {
       setAi(a);
       setSettings(s);
+      I18nManager.allowRTL(true);
+      I18nManager.forceRTL(s.language === 'ar');
       setLoaded(true);
     });
   }, []);
@@ -27,6 +29,8 @@ export default function App() {
 
   const change = useCallback((s: Settings) => {
     setSettings(s);
+    I18nManager.allowRTL(true);
+    I18nManager.forceRTL(s.language === 'ar');
     void saveSettings(s);
   }, []);
 

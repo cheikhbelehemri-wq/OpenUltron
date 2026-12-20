@@ -237,10 +237,56 @@ function alarm(at: Date | null, label = ''): Command | null {
   return at && { name: 'phone_alarm', args: { hour: at.getHours(), minute: at.getMinutes(), label: label.trim() } };
 }
 
+function arabicCommand(said: string, now: Date, installed: (app: string) => boolean): Command | null {
+  const text = said.trim().replace(/[٠-٩۰-۹]/g, (digit) => String('٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹'.indexOf(digit) % 10));
+  const open = text.match(/^(?:افتح|شغّل|شغل)\s+(.+?)\s*$/u);
+  if (open && installed(open[1].trim())) return { name: 'phone_open_app', args: { name: open[1].trim() } };
+
+  const call = text.match(/^(?:اتصل|اتصلي)\s+(?:ب(?:ـ)?|على\s+)?(.+?)\s*$/u);
+  if (call) {
+    const to = call[1].replace(/^[ـب]/u, '').trim();
+    if (to && to.split(/\s+/).length <= 3) return { name: 'phone_call', args: { to } };
+  }
+
+  const timer = text.match(/^(?:(?:اضبط|ابدأ|شغّل|شغل)\s+)?مؤقت(?:\s+(?:لمدة|لـ|ل))?\s+(\d{1,4}|واحد|واحدة|اثنان|اثنين|ثلاثة|ثلاث|خمسة|خمس|عشرة|عشر|خمسة عشر|عشرون|ثلاثون)\s*(ثانية|ثوانٍ|ثواني|دقيقة|دقائق|دقيقتين|ساعة|ساعات|ساعتين)$/u);
+  if (timer) {
+    const counts: Record<string, number> = { واحد: 1, واحدة: 1, اثنان: 2, اثنين: 2, ثلاثة: 3, ثلاث: 3, خمسة: 5, خمس: 5, عشرة: 10, عشر: 10, 'خمسة عشر': 15, عشرون: 20, ثلاثون: 30 };
+    const count = counts[timer[1]] ?? Number(timer[1]);
+    const unit = /ث/u.test(timer[2]) ? 1 : /د/u.test(timer[2]) ? 60 : 3600;
+    return { name: 'phone_timer', args: { seconds: count * unit } };
+  }
+
+  const alarmText = text.match(/^(?:(?:اضبط|اعمل)\s+)?منبه(?:\s+(?:على|الساعة))?\s+(\d{1,2})(?::(\d{2}))?(?:\s*(صباحًا|مساءً))?$/u);
+  if (alarmText) {
+    const h = Number(alarmText[1]);
+    const minute = Number(alarmText[2] ?? 0);
+    if (h <= 23 && minute <= 59) {
+      const time = `${h}:${String(minute).padStart(2, '0')}${alarmText[3] ? ` ${alarmText[3] === 'مساءً' ? 'pm' : 'am'}` : ''}`;
+      return alarm(nextClock(time, now, alarmText[3] === 'صباحًا'), '');
+    }
+  }
+
+  const brightness = text.match(/^(?:السطوع|سطوع الشاشة)(?:\s+(?:إلى|على))?\s+(\d{1,3})\s*%?$/u);
+  if (brightness && Number(brightness[1]) <= 100) return { name: 'phone_brightness', args: { level: Number(brightness[1]) } };
+  if (/^(?:كم|ما)\s+(?:مستوى\s+)?(?:نسبة\s+)?البطارية\??$/u.test(text) || /^البطارية$/u.test(text)) return { name: 'phone_status', args: {} };
+
+  const volume = text.match(/^(?:الصوت\s+(?:إلى|على)\s+(\d{1,3})\s*%?|(?:ارفع|زِد)\s+الصوت|(?:اخفض|خفّض)\s+الصوت)$/u);
+  if (volume?.[1] && Number(volume[1]) <= 100) return { name: 'phone_media', args: { action: 'volume', level: Number(volume[1]) } };
+  if (volume) return { name: 'phone_media', args: { action: volume[0].startsWith('اخفض') || volume[0].startsWith('خفّض') ? 'quieter' : 'louder' } };
+  if (/^(?:أوقف|اوقف|أوقفْ|أوقف الموسيقى|أوقف التشغيل|أوقف الأغنية|إيقاف الموسيقى|إيقاف التشغيل)$/u.test(text)) return { name: 'phone_media', args: { action: 'pause' } };
+  if (/^(?:التالي|الأغنية التالية|المقطع التالي|تخطى|تخطَّ)$/u.test(text)) return { name: 'phone_media', args: { action: 'next' } };
+
+  const light = text.match(/^(شغّل|شغل|افتح|أطفئ|اطفئ|أوقف|اوقف)\s+(?:الكشاف|المصباح|الفلاش|ضوء الكاميرا)$/u);
+  if (light) return { name: 'phone_switch', args: { what: 'flashlight', on: /^(?:شغّل|شغل|افتح)$/u.test(light[1]) } };
+  return null;
+}
+
 /** The phone command *said* is, or null when it is for the brain. */
 /** *installed* tells whether the phone has an app by that name. */
 export function parseCommand(said: string, now = new Date(), installed: (app: string) => boolean = () => false): Command | null {
   const text = said.trim().replace(FILLER, '').replace(ON_PHONE, '').trim();
+  const arabic = arabicCommand(text, now, installed);
+  if (arabic) return arabic;
   for (const [pattern, act] of RULES) {
     const m = text.match(new RegExp(`^(?:${pattern.source})$`, pattern.flags));
     const command = m && act(m, now, installed);

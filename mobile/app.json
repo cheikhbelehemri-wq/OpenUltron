@@ -19,6 +19,7 @@
     },
     "android": {
       "package": "com.openultron.mobile",
+      "supportsRtl": true,
       "adaptiveIcon": {
         "backgroundColor": "#070203",
         "foregroundImage": "./assets/android-icon-foreground.png"
@@ -52,7 +53,7 @@
         "expo-build-properties",
         {
           "android": {
-            "usesCleartextTraffic": true,
+            "usesCleartextTraffic": false,
             "extraProguardRules": "# The orb: expo-gl makes its view by reflection, and has no rule for it.\n-keep class expo.modules.gl.** { *; }"
           }
         }
@@ -89,6 +90,7 @@
       ],
       "expo-font",
       "expo-asset",
+      "./plugins/with-android-network-and-signing.js",
       "./plugins/short-windows-paths.js"
     ]
   }

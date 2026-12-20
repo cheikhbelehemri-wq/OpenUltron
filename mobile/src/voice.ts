@@ -1,7 +1,7 @@
 /** Ears and mouth: the phone's own speech recognition and its own voice. */
 import * as Speech from 'expo-speech';
 import { asking, care, type Said } from './phone/care';
-import type { Language } from './text';
+import { scriptLanguage, speechTag, type Language } from './text';
 
 type Recognizer = typeof import('expo-speech-recognition').ExpoSpeechRecognitionModule;
 /** Null in Expo Go, which doesn't have it. */
@@ -18,13 +18,6 @@ const WHY: Record<string, string> = {
   'language-not-supported': 'Your phone can’t recognise that language yet. Download it in your phone’s speech settings, or type instead.',
   network: 'Your phone needs the internet to understand speech. Type instead, or download the language for offline use.',
 };
-
-/** Indian English for someone in India, and so on. */
-function tag(language: Language): string {
-  if (language === 'hi') return 'hi-IN';
-  const own = Intl.DateTimeFormat().resolvedOptions().locale;
-  return /^en-[A-Z]{2}$/.test(own) ? own : 'en-US';
-}
 
 /** One thing the person says, as text; '' when they said nothing. Aborting gives '' at once. */
 export async function hear(
@@ -60,7 +53,7 @@ export async function hear(
       }),
     ];
     signal.addEventListener('abort', abort);
-    r.start({ lang: tag(language), interimResults: true, volumeChangeEventOptions: { enabled: true, intervalMillis: 100 } });
+    r.start({ lang: speechTag(language), interimResults: true, volumeChangeEventOptions: { enabled: true, intervalMillis: 100 } });
   });
 }
 
@@ -75,15 +68,17 @@ export const SILENT: Partial<Record<Said, string>> = {
 };
 
 /** Say it, wait until it has been said, and tell how that went. */
-export async function say(text: string, signal: AbortSignal): Promise<Said> {
+export async function say(text: string, language: Language, signal: AbortSignal): Promise<Said> {
   if (signal.aborted) return 'stopped';
-  const hindi = /[\u0900-\u097f]/.test(text);
+  const spokenLanguage = scriptLanguage(text) === 'en' ? language : scriptLanguage(text);
+  const voiceLanguage = spokenLanguage === 'auto' ? 'en' : spokenLanguage;
   const stop = () => void (care ? care.hush().catch(() => undefined) : Speech.stop());
   signal.addEventListener('abort', stop);
   try {
-    if (care) return await care.say(text, hindi).catch(() => 'failed' as const);
+    if (care) return await care.say(text, voiceLanguage).catch(() => 'failed' as const);
     return await new Promise<Said>((end) => {
-      Speech.speak(text, { language: hindi ? 'hi-IN' : 'en-GB', pitch: 0.8, onDone: () => end('said'), onStopped: () => end('stopped'), onError: () => end('failed') });
+      const locale = voiceLanguage === 'ar' ? 'ar-SA' : voiceLanguage === 'hi' ? 'hi-IN' : 'en-GB';
+      Speech.speak(text, { language: locale, pitch: 0.8, onDone: () => end('said'), onStopped: () => end('stopped'), onError: () => end('failed') });
     });
   } finally {
     signal.removeEventListener('abort', stop);

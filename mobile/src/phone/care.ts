@@ -124,7 +124,7 @@ type Native = {
   /** Set the media volume, or only read it with -1. In percent. */
   volume(percent: number): Promise<number>;
   /** Say it, and wait until it was said. *muted*: the media volume is at zero. *none*: the phone has no speech engine. */
-  say(text: string, hindi: boolean): Promise<Said>;
+  say(text: string, language: 'en' | 'hi' | 'ar'): Promise<Said>;
   hush(): Promise<void>;
   /** "Hey Ultron", see Wake.kt. It needs Reach, the microphone and Android 10. */
   wake(): Promise<Wake>;

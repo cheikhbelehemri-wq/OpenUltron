@@ -202,7 +202,7 @@ class PhoneCareModule : Module() {
     AsyncFunction("mediaKey") Coroutine { key: String -> player.key(key) }
     AsyncFunction("volume") { percent: Int -> player.volume(percent) }
     /** Says it, and tells how that went: "said", "stopped", "muted", "none" or "failed". */
-    AsyncFunction("say") Coroutine { text: String, hindi: Boolean -> withContext(Dispatchers.Default) { voice.say(text, hindi) } }
+    AsyncFunction("say") Coroutine { text: String, language: String -> withContext(Dispatchers.Default) { voice.say(text, language) } }
     AsyncFunction("hush") { voice.hush() }
 
     AsyncFunction("clearCaches") { promise: Promise ->

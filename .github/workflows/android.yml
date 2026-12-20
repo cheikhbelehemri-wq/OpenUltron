@@ -109,8 +109,31 @@ jobs:
             cp .env.example .env
           fi
 
+      - name: Prepare optional release signing
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            store="$RUNNER_TEMP/ultron-release.jks"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$store"
+            chmod 600 "$store"
+            {
+              echo "ULTRON_RELEASE_STORE_FILE=$store"
+              echo "ULTRON_RELEASE_STORE_PASSWORD=$KEYSTORE_PASSWORD"
+              echo "ULTRON_RELEASE_KEY_ALIAS=$KEY_ALIAS"
+              echo "ULTRON_RELEASE_KEY_PASSWORD=$KEY_PASSWORD"
+            } >> "$GITHUB_ENV"
+          else
+            echo "Optional signing secrets are incomplete; using the debug key."
+          fi
+
       - name: Build release APK
-        run: cd android && ./gradlew :app:assembleRelease --stacktrace
+        run: cd android && ./gradlew :app:assembleRelease --stacktrace -PreactNativeArchitectures=arm64-v8a,armeabi-v7a -Pexpo.useLegacyPackaging=true
 
       - name: Verify release APK
         working-directory: .

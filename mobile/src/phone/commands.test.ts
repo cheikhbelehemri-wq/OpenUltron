@@ -41,6 +41,26 @@ test('simple commands are understood on the phone', () => {
   for (const [text, name, args] of cases) assert.deepEqual(said(text), { name, args }, text);
 });
 
+test('common Arabic phone commands are parsed offline', () => {
+  const has = (name: string) => name === 'واتساب';
+  const cases: [string, string, object][] = [
+    ['افتح واتساب', 'phone_open_app', { name: 'واتساب' }],
+    ['اتصل بأمي', 'phone_call', { to: 'أمي' }],
+    ['مؤقت لمدة ١٠ دقائق', 'phone_timer', { seconds: 600 }],
+    ['اضبط منبه على 7:30 مساءً', 'phone_alarm', { hour: 19, minute: 30, label: '' }],
+    ['ارفع الصوت', 'phone_media', { action: 'louder' }],
+    ['الصوت إلى 40', 'phone_media', { action: 'volume', level: 40 }],
+    ['السطوع ٥٠٪', 'phone_brightness', { level: 50 }],
+    ['كم نسبة البطارية', 'phone_status', {}],
+    ['أوقف الموسيقى', 'phone_media', { action: 'pause' }],
+    ['الأغنية التالية', 'phone_media', { action: 'next' }],
+    ['شغّل المصباح', 'phone_switch', { what: 'flashlight', on: true }],
+    ['أطفئ المصباح', 'phone_switch', { what: 'flashlight', on: false }],
+  ];
+  for (const [text, name, args] of cases) assert.deepEqual(parseCommand(text, NOW, has), { name, args }, text);
+  assert.equal(parseCommand('افتح تطبيق غير مثبت', NOW, has), null);
+});
+
 test('questions about a slow phone and its battery', () => {
   const speed = (part: string) => ({ name: 'phone_speed', args: { part } });
   for (const [part, texts] of Object.entries({

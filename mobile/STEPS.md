@@ -48,6 +48,7 @@ The app has no key in it. You make your own, free:
 2. In Ultron, open Settings and go to AI model.
 3. Pick the same service, paste the key, and tap **Save and check**.
 4. Wait for "It works. Ultron can now answer questions."
+5. If the selected model has disappeared, tap **Load model list** and choose an available model.
 
 Treat the key like a password: don't put it in the code or in a chat. The service limits how
 much you can use for free.
@@ -79,7 +80,8 @@ Android 10 or newer.
 
 1. On Ultron's first page, tap **Switch on "Hey Ultron"**, and allow the microphone and the
    notification. It is also in Settings.
-2. Go to another app, say "Hey Ultron", wait for "Yes?", and say what you want.
+2. Go to another app, say "Hey Ultron" in English, wait for "Yes?", and say what you want.
+   The command after the wake word can be in the language selected in Ultron.
 
 **It stops after a while?** Phones from Xiaomi and Redmi close apps in the background. Open
 Android's Settings, Apps, Manage apps, Ultron. Switch on **Autostart**, and under **Battery
@@ -96,6 +98,12 @@ saver** choose **No restrictions**.
 
 ## 5. Test it
 
+Choose English, Hindi, Arabic, or Auto in Settings. Arabic right-to-left layout takes effect
+after restarting Ultron. The "Hey Ultron" wake word remains English.
+Use the clock button to search, open, rename or delete saved conversations. Settings can turn
+history saving off and change how many recent messages are sent to the AI. Saved text is
+redacted for passwords, codes and card numbers.
+
 This has only run on emulators so far. Go from harmless to bigger, and write down what
 goes wrong, with your phone's model and Android version.
 
@@ -106,7 +114,7 @@ goes wrong, with your phone's model and Android version.
 - [ ] Settings, **Test the voice**: do you hear it?
 - [ ] Speak to the button, not only type
 - [ ] "Hey Ultron" from another app, and with the screen off. Say it ten times: how often does it
-      hear you? Does it ever wake up by itself?
+      hear you? Does it ever wake up by itself? The wake word is English.
 - [ ] "Clear all caches": it goes through your apps by itself
 - [ ] Add a test contact, change it, delete it
 - [ ] A task in one app: "Write *test* in my notes app"
@@ -155,6 +163,15 @@ Install the new file with the command in step 1. Your settings stay.
 **Before you give the app to other people,** sign it with your own key. It now has a public
 test key, which is fine on your own phone only. Changing the key means uninstalling the app
 once, which deletes its settings, so do it early.
+
+For CI releases, add `ANDROID_KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` and
+`KEY_PASSWORD` as repository Actions secrets. Create a key with
+`keytool -genkeypair -v -keystore ultron-release.jks -alias ultron -keyalg RSA -keysize 2048 -validity 10000`;
+PowerShell can copy its encoded bytes with
+`[Convert]::ToBase64String([IO.File]::ReadAllBytes("ultron-release.jks")) | Set-Clipboard`.
+Do not commit the keystore. Keep it and its passwords backed up; the workflow falls back to
+the debug key unless all four secrets are present. Replacing the signing key can require one
+uninstall, which removes settings.
 
 ## 8. What was built
 

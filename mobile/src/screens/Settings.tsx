@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AppState, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { fetch } from 'expo/fetch';
-import { SERVICES, problem, think, type Ai, type Service } from '../brain';
+import { SERVICES, modelIds, problem, think, type Ai, type Service } from '../brain';
 import { canUseApps, canWake, care, setWake, type ReachState, type Wake } from '../phone/care';
 import type { Group } from '../phone/commands';
 import { TOOLS } from '../phone/tools';
@@ -62,6 +62,8 @@ function Model({ ai, onAi }: { ai: Ai; onAi: (a: Ai) => void }) {
   const [draft, setDraft] = useState(ai);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
+  const [loadingModels, setLoadingModels] = useState(false);
+  const [models, setModels] = useState<string[]>([]);
   const set = (patch: Partial<Ai>) => {
     setDraft({ ...draft, ...patch });
     setNote('');
@@ -93,6 +95,31 @@ function Model({ ai, onAi }: { ai: Ai; onAi: (a: Ai) => void }) {
     clearTimeout(timer);
     setBusy(false);
   };
+  const loadModels = async () => {
+    const wrong = problem({ ...draft, model: draft.model.trim() || 'model-list' });
+    if (wrong) return setNote(wrong);
+    setLoadingModels(true);
+    setNote('');
+    const stop = new AbortController();
+    const timer = setTimeout(() => stop.abort(), 30_000);
+    try {
+      const response = await fetch(`${draft.url.trim().replace(/\/+$/, '')}/models`, {
+        method: 'GET',
+        headers: { ...(draft.key.trim() ? { Authorization: `Bearer ${draft.key.trim()}` } : {}) },
+        signal: stop.signal,
+      });
+      if (!response.ok) throw new Error(`The AI service answered with error ${response.status}.`);
+      const found = modelIds(await response.json());
+      if (!found.length) throw new Error('The service returned no usable model names.');
+      setModels(found);
+      setNote(`Loaded ${found.length} model${found.length === 1 ? '' : 's'}.`);
+    } catch (e) {
+      setNote(stop.signal.aborted ? 'The model list took too long to load.' : `Couldn’t load the model list: ${e instanceof Error ? e.message : 'request failed.'}`);
+    } finally {
+      clearTimeout(timer);
+      setLoadingModels(false);
+    }
+  };
   const keys = SERVICES[draft.service].keys;
   return (
     <View style={s.group}>
@@ -121,6 +148,12 @@ function Model({ ai, onAi }: { ai: Ai; onAi: (a: Ai) => void }) {
         />
       ) : null}
       <Field label="Model" value={draft.model} onChange={(model) => set({ model })} placeholder="Name of the model" />
+      <Button title={loadingModels ? 'Loading models…' : 'Load model list'} quiet disabled={loadingModels || busy} onPress={() => void loadModels()} />
+      {models.map((model) => (
+        <Pressable key={model} onPress={() => set({ model })} accessibilityRole="radio" accessibilityState={{ checked: draft.model === model }} style={[s.model, draft.model === model && s.segmentOn]}>
+          <Text style={s.segmentText}>{model}</Text>
+        </Pressable>
+      ))}
       <View style={{ gap: 10 }}>
         <Button title={busy ? 'Checking…' : 'Save and check'} disabled={busy} onPress={() => void save()} />
         {ai.key ? (
@@ -148,7 +181,8 @@ function VoiceTest({ language }: { language: Settings['language'] }) {
   const test = async () => {
     setBusy(true);
     setNote('');
-    const how = await say(language === 'hi' ? 'नमस्ते। मैं अल्ट्रॉन हूँ।' : 'Hello. I am Ultron, and this is my voice.', new AbortController().signal);
+    const example = language === 'hi' ? 'नमस्ते। मैं अल्ट्रॉन हूँ।' : language === 'ar' ? 'مرحبًا. أنا ألترون.' : 'Hello. I am Ultron, and this is my voice.';
+    const how = await say(example, language, new AbortController().signal);
     setNote(SILENT[how] ?? 'That was my voice. If you heard nothing, check the media volume and whether headphones or a speaker are connected.');
     setBusy(false);
   };
@@ -208,7 +242,7 @@ function HeyUltron({ open, reach }: { open: boolean; reach: ReachState }) {
     <View style={[s.group, { gap: 14 }]}>
       <Toggle
         label="“Hey Ultron”"
-        help="Say it in any app, also when Ultron is closed. Your phone listens for its name by itself: that sound isn’t kept or sent. Android shows its microphone dot meanwhile."
+        help="Say “Hey Ultron” in English in any app, also when Ultron is closed. Your phone listens for its name by itself: that sound isn’t kept or sent. Android shows its microphone dot meanwhile."
         value={wake.on}
         onChange={(on) => void set(on, wake.screenOff)}
       />
@@ -287,15 +321,22 @@ export function SettingsSheet({ open, onClose, settings, onChange, ai, onAi, rea
         <Choice
           label="Language"
           value={settings.language}
-          options={[['en', 'English'], ['hi', 'हिन्दी']]}
+          options={[['en', 'English'], ['hi', 'हिन्दी'], ['ar', 'العربية'], ['auto', 'Auto']]}
           onPick={(language) => set({ language })}
         />
+        <Text style={s.help}>“Hey Ultron” wake-word recognition remains in English. Restart the app for Arabic right-to-left layout.</Text>
         <Choice
           label="Answers"
           value={settings.style}
           options={[['short', 'Short'], ['detailed', 'Detailed']]}
           onPick={(style) => set({ style })}
         />
+        <View style={s.group}>
+          <Toggle label="Save conversation history" help="Saved on this phone. Secret-like text is redacted before it is written." value={settings.saveHistory} onChange={(saveHistory) => set({ saveHistory })} />
+          {settings.saveHistory && (
+            <Choice label="Messages sent with each request" value={String(settings.historyWindow)} options={['6', '12', '24', '40'].map((n) => [n, n])} onPick={(n) => set({ historyWindow: Number(n) })} />
+          )}
+        </View>
         <View style={s.group}>
           <Toggle
             label="Keep the conversation going"
@@ -354,6 +395,7 @@ const s = StyleSheet.create({
   linkText: { color: C.text, fontSize: 15, fontWeight: '600', textDecorationLine: 'underline' },
   segments: { flexDirection: 'row', backgroundColor: C.panel, borderRadius: 14, padding: 4 },
   segment: { flex: 1, minHeight: 44, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  model: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, marginBottom: 4, borderRadius: 10, borderWidth: 1, borderColor: C.line },
   segmentOn: { backgroundColor: C.accent },
   segmentText: { color: C.text, fontSize: 15, fontWeight: '600' },
   input: { height: 50, borderRadius: 12, borderWidth: 1, borderColor: C.line, backgroundColor: C.panel, color: C.text, fontSize: 16, paddingHorizontal: 14, marginBottom: 6 },

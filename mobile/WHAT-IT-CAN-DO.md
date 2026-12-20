@@ -47,7 +47,8 @@ apps" on. Then, in any app, also when Ultron is closed and after a restart:
   anyone nearby could say its name.
 - **During calls, and while another app records,** it doesn't listen for its name.
 - **It knows its name, not your voice.** Someone else, or a video, can call it too.
-- It listens for "Hey Ultron" in English, whatever language you set.
+- It listens for "Hey Ultron" in English, whatever language you set. The command after the
+  wake word can be Arabic.
 - Android shows its microphone dot and a notification all the time. **Turn off** is in the
   notification.
 
@@ -96,7 +97,7 @@ and a free AI model may be slow or take a wrong turn. It stops after 60 steps.
 
 ## Simple commands
 
-These work at once, without an AI key. They are in English; for Hindi, add an AI key.
+These work at once, without an AI key. Common commands are understood in English and Arabic.
 
 | Say or type | What happens |
 |---|---|
@@ -110,6 +111,7 @@ These work at once, without an AI key. They are in English; for Hindi, add an AI
 | "Call Mom" | Opens the dialer with the number; you press call |
 | "Brightness 40" | Changes it, after you allow it once |
 | "What's my battery" | Tells you |
+| "افتح واتساب", "اتصل بأمي", "مؤقت لمدة ١٠ دقائق", "كم نسبة البطارية" | Arabic open-app, call, timer and battery commands |
 | "Turn on Bluetooth", and Wi-Fi, mobile data, location, dark mode, battery saver, flashlight | Flips it * |
 | "Turn on airplane mode" | Flips it *. On Android 14 and newer it opens the page and you tap the switch |
 | "Clear all caches" | Asks you, then clears them one by one * |
@@ -126,7 +128,13 @@ switch it on.
 
 ## With an AI key
 
-- Ask anything, by voice or text, in English or Hindi.
+- Ask anything, by voice or text, in English or Hindi. Choose Arabic or Auto in Settings for
+  Arabic replies or replies in the language you wrote in.
+- Conversation history can be searched, reopened, renamed or deleted. Saving can be switched
+  off, and the number of recent messages sent to the AI is configurable. Password-like text,
+  codes and card numbers are redacted before saving and before sending.
+- Settings can load model IDs from the configured AI service when a default model is no longer
+  available.
 - **Contacts:** find, add, change and delete.
 - **Calendar:** see, add, change and delete events.
 - **Reminders:** set, list and delete.
@@ -188,6 +196,10 @@ can pass them on. You need it only for these:
 ## Your privacy
 
 - Your AI key stays on your phone, in Android's protected storage.
+- The app permits unencrypted HTTP only for local server addresses; remote AI service
+  requests still require HTTPS.
+- Saved conversations stay in the app's local document storage, not SecureStore. You can turn
+  off further history saving and delete saved conversations in the History screen.
 - Your questions, and what Ultron looks up for them, go to the AI service you choose.
 - During a task, that includes what is on the screen of the apps you allowed. Ultron doesn't
   read the screen when you haven't asked for anything.
@@ -196,6 +208,7 @@ can pass them on. You need it only for these:
   sound is not kept or sent.
 - Simple commands don't go to the AI. Speech is turned into text by your phone's own speech
   service, which may use the internet.
+- The "Hey Ultron" wake word is English, even when Arabic is selected.
 - Settings has a switch for each kind of access.
 
 More detail: [README.md](README.md).

@@ -26,6 +26,12 @@ export const SERVICES: Record<Service, Preset> = {
   other: { name: 'Other', url: '', model: '', keys: '', quick: {} },
 };
 export const NO_AI: Ai = { service: 'nvidia', url: SERVICES.nvidia.url, model: SERVICES.nvidia.model, key: '' };
+export const modelIds = (payload: unknown): string[] => {
+  if (!payload || typeof payload !== 'object' || !Array.isArray((payload as { data?: unknown }).data)) return [];
+  return ((payload as { data: unknown[] }).data).flatMap((item) =>
+    item && typeof item === 'object' && typeof (item as { id?: unknown }).id === 'string' ? [(item as { id: string }).id] : [],
+  );
+};
 
 /** A service on this phone itself may need no key. */
 const local = (url: string) => /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(url);
@@ -47,7 +53,7 @@ const SECRETS = [
   /\bxox[abpr]-[A-Za-z0-9-]{10,}/g, /\b\d{8,10}:AA[\w-]{30,}/g, /\beyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,}/g,
 ];
 const LABELLED = /\b(password|passcode|passwd|pwd|pin|cvv|cvc|secret|api[ _-]?key|access[ _-]?token|auth[ _-]?token)(\s*(?:is|:|=|-)\s*)\S+/gi;
-const OTP = /\b(otp|one[- ]time|verification|security|login|sign[- ]?in|auth\w*|confirmation)\b([^.\n\d]{0,40}?)\b\d{4,8}\b/gi;
+const OTP = /\b(otp|one[- ]time|verification|security|login|sign[- ]?in|auth\w*|confirmation|code)\b([^.\n\d]{0,40}?)\b\d{4,8}\b/gi;
 
 function card(found: string): string {
   const digits = found.replace(/\D/g, '');
@@ -106,7 +112,7 @@ const SAID: Record<number, string> = {
   401: 'The AI service didn’t accept your key. Check it in Settings.',
   402: 'Your account with the AI service has no credit left.',
   403: 'The AI service didn’t accept your key. Check it in Settings.',
-  404: 'The AI service doesn’t have that model. Pick another in Settings.',
+  404: 'The AI service doesn’t have that model. Load its model list in Settings and choose an available one.',
   429: 'The AI service’s limit is reached. Wait a moment, then try again.',
 };
 
@@ -145,7 +151,7 @@ export async function* readStream(chunks: AsyncIterable<string>): AsyncGenerator
 export async function* think(
   ai: Ai, messages: Message[], tools: Tool[], act: (name: string, args: Args) => Promise<unknown>, signal: AbortSignal, fetch: Fetch, waits = WAITS, done: Done[] = [],
 ): AsyncGenerator<string | Status> {
-  const turns: Turn[] = [...messages];
+  const turns: Turn[] = messages.map((message) => ({ ...message, content: redact(message.content) }));
   const screens: { content: string }[] = [];
   done.forEach(({ name, args, result }, i) => {
     const turn = told(`done_${i}`, result);

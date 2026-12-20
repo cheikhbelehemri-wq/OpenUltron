@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { NO_AI, claims, clean, problem, readStream, redact, think, type Ai } from './brain.ts';
+import { NO_AI, claims, clean, modelIds, problem, readStream, redact, think, type Ai } from './brain.ts';
 import { toolsFor } from './phone/tools.ts';
 
 const AI: Ai = { ...NO_AI, key: 'test-key' };
@@ -64,10 +64,16 @@ test('a service that refuses the extra setting is asked again without it', async
 test('problems are told in plain words', async () => {
   await assert.rejects(run(AI, service([401, ''])), /didn’t accept your key/);
   await assert.rejects(run(AI, service([429, ''])), /limit is reached/);
+  await assert.rejects(run(AI, service([404, ''])), /Load its model list/);
   await assert.rejects(run(AI, service([500, ''])), /error 500/);
   await assert.rejects(run(AI, service([200, 'data: {"error":{"code":429}}\n\n'])), /limit is reached/);
   const offline = { asked: [], fetch: async () => Promise.reject(new Error('x')) } as unknown as ReturnType<typeof service>;
   await assert.rejects(run(AI, offline), /internet/);
+});
+
+test('model lists accept only string model identifiers', () => {
+  assert.deepEqual(modelIds({ data: [{ id: 'model-a' }, { id: 4 }, null, { name: 'no-id' }, { id: 'model-b' }] }), ['model-a', 'model-b']);
+  assert.deepEqual(modelIds({ models: [] }), []);
 });
 
 test('a model that never stops using tools is stopped', async () => {
@@ -83,10 +89,18 @@ test('the key only travels encrypted', () => {
   assert.match(problem(NO_AI), /key/);
 });
 
-test('secrets are hidden, ordinary numbers are not', () => {
-  for (const x of ['sk-abcdefghijklmnop1234', 'password: hunter2', 'card 4111 1111 1111 1111', 'verification code: 5521']) assert.match(redact(x), /\[hidden\]/, x);
+test('secrets and labelled codes are hidden, ordinary numbers are not', () => {
+  for (const x of [`sk-${'a'.repeat(16)}1234`, 'password: hunter2', 'card 4111 1111 1111 1111', 'verification code: 5521']) assert.match(redact(x), /\[hidden\]/, x);
   for (const x of ['+91 98765 43210', '2026-12-15 18:30', 'Meeting at 10']) assert.equal(redact(x), x);
+  assert.equal(redact('my code is 482913'), 'my code is [hidden]');
   assert.deepEqual(clean({ a: ['pin is 4821', 5], b: null }), { a: ['pin is [hidden]', 5], b: null });
+});
+
+test('user messages are redacted before the model request', async () => {
+  const s = service([200, say('I can help.')]);
+  for await (const _ of think(AI, [{ role: 'user', content: 'My verification code is 482913' }], [], async () => null, new AbortController().signal, s.fetch)) void _;
+  assert.equal(s.asked[0].body.messages[0].content, 'My verification code is [hidden]');
+  assert.ok(!JSON.stringify(s.asked[0].body).includes('482913'));
 });
 
 test('a broken event is skipped', async () => {

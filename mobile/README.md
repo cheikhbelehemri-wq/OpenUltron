@@ -91,7 +91,30 @@ YouTube changes that page, you get the search results to tap instead. It says "P
 only when it hears sound.
 
 **Speech** is turned into text by the phone's own speech service, and read aloud by its
-own voice. Whether that works without internet depends on the phone and language.
+own voice. English, Hindi, Arabic, and automatic reply-language selection are available.
+Arabic uses a right-to-left layout after restarting the app. Whether speech works without
+internet depends on the phone and language. The "Hey Ultron" wake word remains English.
+
+Conversation history is saved in the app's document storage, not SecureStore. Settings can
+turn off future saving and adjust how many recent messages are sent to the AI. Secret-like
+text is redacted before it is saved or sent.
+
+Settings can load available model IDs from the configured AI service's `/models` endpoint.
+HTTP is disabled except for the `localhost` and `127.0.0.1` local-service addresses accepted
+by the app.
+
+### Optional stable Android signing
+
+The Android workflow uses its debug key unless all four repository Actions secrets are set:
+`ANDROID_KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, and `KEY_PASSWORD`. To create a
+release key locally, run `keytool -genkeypair -v -keystore ultron-release.jks -alias ultron
+-keyalg RSA -keysize 2048 -validity 10000`, then add the resulting file's Base64 value and
+the three chosen signing values as Actions secrets. In PowerShell, copy the Base64 value
+without writing it to a file with
+`[Convert]::ToBase64String([IO.File]::ReadAllBytes("ultron-release.jks")) | Set-Clipboard`.
+Keep a secure backup of the keystore and passwords: every later update must use the same
+signing key. Switching from an APK signed with the debug key to a different release key may
+require uninstalling that older APK once.
 
 ## Phone care (Android)
 

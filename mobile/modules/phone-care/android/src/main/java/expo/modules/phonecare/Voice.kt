@@ -43,7 +43,7 @@ class Voice(private val context: Context) {
   fun muted() = audio.getStreamVolume(AudioManager.STREAM_MUSIC) == 0
 
   /** "said", "stopped", "muted", "none" (no speech engine) or "failed". */
-  suspend fun say(text: String, hindi: Boolean): String {
+  suspend fun say(text: String, language: String): String {
     val asked = hushes
     return one.withLock {
       if (asked != hushes) return@withLock "stopped"
@@ -57,7 +57,7 @@ class Voice(private val context: Context) {
           if (i > 0) close()
           if (asked != hushes) return@withLock "stopped"
           val voice = tts ?: start(name) ?: continue
-          val how = speak(voice, text, hindi)
+          val how = speak(voice, text, language)
           if (how != "failed") {
             engine = name
             return@withLock how
@@ -105,10 +105,19 @@ class Voice(private val context: Context) {
     return made
   }
 
-  private suspend fun speak(voice: TextToSpeech, text: String, hindi: Boolean): String {
-    val wanted = if (hindi) listOf(Locale("hi", "IN")) else listOf(Locale.UK, Locale("en", "IN"), Locale.US)
-    // A voice in another language beats silence, but not for Hindi: an English one can't read it.
-    if (wanted.none { runCatching { voice.setLanguage(it) >= TextToSpeech.LANG_AVAILABLE }.getOrDefault(false) } && hindi) return "failed"
+  private suspend fun speak(voice: TextToSpeech, text: String, language: String): String {
+    val requested = when {
+      Regex("[\\u0600-\\u06FF]").containsMatchIn(text) -> "ar"
+      Regex("[\\u0900-\\u097F]").containsMatchIn(text) -> "hi"
+      else -> language
+    }
+    val wanted = when (requested) {
+      "hi" -> listOf(Locale("hi", "IN"))
+      "ar" -> listOf(Locale("ar", "SA"))
+      else -> listOf(Locale.UK, Locale("en", "IN"), Locale.US)
+    }
+    // A voice in another language beats silence, but not for Hindi or Arabic.
+    if (wanted.none { runCatching { voice.setLanguage(it) >= TextToSpeech.LANG_AVAILABLE }.getOrDefault(false) } && requested != "en") return "failed"
     voice.setPitch(.8f)
     val start = CompletableDeferred<Boolean>().also { began = it }
     val end = CompletableDeferred<String>().also { ended = it }
