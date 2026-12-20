@@ -33,7 +33,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
           cache-dependency-path: mobile/package-lock.json
 
@@ -76,13 +76,16 @@ jobs:
           test -n "${SDK_MANAGER}" || { echo "sdkmanager was not found"; exit 1; }
 
           mkdir -p "$ANDROID_SDK_ROOT/licenses"
-          yes | "$SDK_MANAGER" --licenses >/dev/null 2>&1 || true
+          "$SDK_MANAGER" --licenses </dev/null >/dev/null 2>&1 || true
 
           COMPILE_SDK="$(grep -RhoE "compileSdk[^0-9]*[0-9]+" android/app/build.gradle android/build.gradle android/*.gradle 2>/dev/null | grep -oE '[0-9]+$' | sort -n | tail -n 1)"
           COMPILE_SDK="${COMPILE_SDK:-36}"
           echo "android.compileSdk=$COMPILE_SDK" >> "$GITHUB_OUTPUT"
 
-          yes | "$SDK_MANAGER" "platform-tools" "platforms;android-${COMPILE_SDK}" "build-tools;${COMPILE_SDK}.0.0"
+          "$SDK_MANAGER" --install \
+            "platform-tools" \
+            "platforms;android-${COMPILE_SDK}" \
+            "build-tools;${COMPILE_SDK}.0.0"
           test -d "${ANDROID_SDK_ROOT}/platforms/android-${COMPILE_SDK}"
 
           BUILD_TOOLS_DIR="$(find "${ANDROID_SDK_ROOT}/build-tools" -mindepth 1 -maxdepth 1 -type d -name "${COMPILE_SDK}.*" | sort -V | tail -n 1)"
