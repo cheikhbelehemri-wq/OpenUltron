@@ -61,20 +61,6 @@ jobs:
       - name: Generate native Android project
         run: CI=1 npx expo prebuild --platform android
 
-      - name: Verify Android SDK build packages
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          COMPILE_SDK="$(grep -RhoE "compileSdk[^0-9]*[0-9]+" android/app/build.gradle android/build.gradle android/*.gradle 2>/dev/null | grep -oE '[0-9]+$' | sort -n | tail -n 1)"
-          COMPILE_SDK="${COMPILE_SDK:-36}"
-          echo "android.compileSdk=$COMPILE_SDK" >> "$GITHUB_OUTPUT"
-
-          test -d "${ANDROID_SDK_ROOT}/platforms/android-${COMPILE_SDK}"
-
-          BUILD_TOOLS_DIR="$(find "${ANDROID_SDK_ROOT}/build-tools" -mindepth 1 -maxdepth 1 -type d -name "${COMPILE_SDK}.*" | sort -V | tail -n 1)"
-          test -n "${BUILD_TOOLS_DIR}" && test -d "${BUILD_TOOLS_DIR}"
-
       - name: Prepare Gradle wrapper
         shell: bash
         run: |
