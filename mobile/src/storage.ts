@@ -1,46 +1,29 @@
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
-import { NO_AI, type Ai } from './brain';
-import type { Access } from './phone/commands';
-import type { Language, ReplyStyle } from './text';
+import { normalizeProfiles, type ProfilesState } from './profiles';
+import { DEFAULTS, mergeSettings, type Settings } from './settings';
+import { normalizeUsage, type UsageStore } from './usage';
 
-export type Settings = {
-  /** Say the answers aloud. */
-  speak: boolean;
-  language: Language;
-  style: ReplyStyle;
-  callMe: string;
-  saveHistory: boolean;
-  historyWindow: number;
-  /** Listen again after each spoken reply. */
-  handsFree: boolean;
-  /** What on this phone Ultron may use. The system asks for its own permission too, on first use. */
-  access: Access;
-  /** Apps that Ultron may work in without asking each time, by their ids. */
-  apps: string[];
-};
-
-export const DEFAULTS: Settings = {
-  speak: true,
-  language: 'en',
-  style: 'short',
-  callMe: 'sir',
-  saveHistory: true,
-  historyWindow: 12,
-  handsFree: true,
-  access: { apps: true, alarms: true, contacts: true, calendar: true, messages: true, location: true, clipboard: true, care: true, screen: true },
-  apps: [],
-};
+export { DEFAULTS, mergeSettings };
+export type { Settings };
 
 // The browser preview (development only) has no secure store.
 const web = Platform.OS === 'web';
 
-async function read<T>(key: string): Promise<T | null> {
+async function readRaw(key: string): Promise<string | null> {
   try {
-    const raw = web ? localStorage.getItem(key) : await SecureStore.getItemAsync(key);
-    return raw ? (JSON.parse(raw) as T) : null;
+    return web ? localStorage.getItem(key) : await SecureStore.getItemAsync(key);
   } catch {
     return null; // unreadable (e.g. restored to a new phone): start fresh
+  }
+}
+
+async function read<T>(key: string): Promise<T | null> {
+  try {
+    const raw = await readRaw(key);
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch {
+    return null;
   }
 }
 
@@ -50,15 +33,16 @@ async function write(key: string, value: unknown): Promise<void> {
   else await SecureStore.setItemAsync(key, raw, { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY });
 }
 
-/** The AI service and the owner's key for it, kept in the Keychain / Keystore. */
-export const loadAi = async (): Promise<Ai> => ({ ...NO_AI, ...(await read<Ai>('ultron.ai')) });
-export const saveAi = (ai: Ai) => write('ultron.ai', ai);
-
-export const loadSettings = async (): Promise<Settings> => {
-  const saved = await read<Partial<Settings>>('ultron.settings');
-  // Before *apps* was there, working in other apps needed another app, and was off for nearly everyone.
-  const access = { ...DEFAULTS.access, ...saved?.access, ...(saved && !saved.apps ? { screen: true } : {}) };
-  const historyWindow = [6, 12, 24, 40].includes(saved?.historyWindow ?? DEFAULTS.historyWindow) ? saved?.historyWindow ?? DEFAULTS.historyWindow : DEFAULTS.historyWindow;
-  return { ...DEFAULTS, ...saved, historyWindow, access };
+/** The active AI profile, kept in the Keychain / Keystore. */
+export const loadAi = async (): Promise<ProfilesState> => {
+  const saved = await read<unknown>('ultron.profiles');
+  const legacy = await read<unknown>('ultron.ai');
+  return normalizeProfiles(saved, legacy);
 };
+export const saveAi = (state: ProfilesState) => write('ultron.profiles', state);
+
+export const loadSettings = async (): Promise<Settings> => mergeSettings(await read<unknown>('ultron.settings'));
 export const saveSettings = (s: Settings) => write('ultron.settings', s);
+
+export const loadUsage = async (): Promise<UsageStore> => normalizeUsage(await read<unknown>('ultron.usage'));
+export const saveUsage = (u: UsageStore) => write('ultron.usage', u);

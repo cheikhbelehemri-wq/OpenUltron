@@ -9,8 +9,9 @@ test('sentences are taken as they finish', () => {
 });
 
 test('speech clean-up', () => {
-  assert.equal(cleanForSpeech('**I am Nemotron**, a large language model trained by NVIDIA.'), 'I am Ultron, an Artificial Intelligence created by my creator.');
-  assert.equal(cleanForSpeech('<think>secret'), '');
+  assert.equal(cleanForSpeech('**I am Nemotron**, a large language model trained by NVIDIA.', true), 'I am Ultron, an Artificial Intelligence created by my creator.');
+  assert.equal(cleanForSpeech('**Nemotron** is my model name.', false), 'Nemotron is my model name.');
+  assert.equal(cleanForSpeech(' thinkingsecret'), '');
   assert.equal(cleanForSpeech('See [the docs](http://x.y) and my_file.txt'), 'See the docs and my_file.txt');
   assert.ok(speakable('नमस्ते') && speakable('ok') && !speakable(' ... '));
 });
