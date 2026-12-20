@@ -5,7 +5,10 @@ import { SERVICES, modelIds, problem, think, type Ai, type Service } from '../br
 import { canUseApps, canWake, care, setWake, type ReachState, type Wake } from '../phone/care';
 import type { Group } from '../phone/commands';
 import { TOOLS } from '../phone/tools';
-import type { Settings } from '../storage';
+import { activeProfile, addProfile, removeProfile, upsertProfile, type ProfilesState } from '../profiles';
+import { MAX_INSTRUCTIONS, MAX_NOTES, NOTE_CHARS, REPLY_TOKENS, type MemoryNote } from '../settings';
+import { loadUsage, saveUsage, type Settings } from '../storage';
+import { usageFor, type UsageStore } from '../usage';
 import { C } from '../theme';
 import { Button, Sheet } from '../ui';
 import { SILENT, say } from '../voice';
@@ -57,36 +60,46 @@ function Toggle({ label, help, value, onChange }: { label: string; help: string;
   );
 }
 
-/** The AI model for everything the phone commands don't cover. */
-function Model({ ai, onAi }: { ai: Ai; onAi: (a: Ai) => void }) {
-  const [draft, setDraft] = useState(ai);
+/** The AI model profiles, and the active one being edited. */
+function Model({ state, onChange, fallback, onFallback }: { state: ProfilesState; onChange: (p: ProfilesState) => void; fallback: boolean; onFallback: (v: boolean) => void }) {
+  const active = activeProfile(state);
+  const [draft, setDraft] = useState<Ai>(active);
+  const [name, setName] = useState(active.name);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [loadingModels, setLoadingModels] = useState(false);
   const [models, setModels] = useState<string[]>([]);
+  useEffect(() => {
+    setDraft(active);
+    setName(active.name);
+    setModels([]);
+    setNote('');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active.id]);
   const set = (patch: Partial<Ai>) => {
     setDraft({ ...draft, ...patch });
     setNote('');
   };
   // A key belongs to one service, so it never goes along to another.
-  const pick = (service: Service) => service !== draft.service && set({ service, url: SERVICES[service].url, model: SERVICES[service].model, key: service === ai.service ? ai.key : '' });
+  const pick = (service: Service) => service !== draft.service && set({ service, url: SERVICES[service].url, model: SERVICES[service].model, key: service === active.service ? active.key : '' });
   const save = async () => {
     const wrong = problem(draft);
     if (wrong) return setNote(wrong);
-    onAi(draft);
+    const saved = { ...active, ...draft, name: name.trim().slice(0, 60) || active.name };
+    onChange(upsertProfile(state, saved));
     setBusy(true);
     setNote('Saved. Checking…');
     const stop = new AbortController();
     const timer = setTimeout(() => stop.abort(), 60_000);
     try {
       let answer = '';
-      for await (const item of think(draft, [{ role: 'user', content: 'Answer with the one word: ready' }], [], async () => null, stop.signal, fetch)) if (typeof item === 'string') answer += item;
+      for await (const item of think(saved, [{ role: 'user', content: 'Answer with the one word: ready' }], [], async () => null, stop.signal, fetch)) if (typeof item === 'string') answer += item;
       if (!answer.trim()) setNote('Saved, but the model gave no answer. Try another one.');
       else {
         // Talking is not enough: for jobs on the phone, the model has to call a tool.
         let called = false;
         const battery = TOOLS.apps.filter((t) => t.function.name === 'phone_status');
-        for await (const item of think(draft, [{ role: 'user', content: 'Check my phone’s battery level with your tool.' }], battery, async () => ((called = true), { battery: '80%' }), stop.signal, fetch)) void item;
+        for await (const item of think(saved, [{ role: 'user', content: 'Check my phone’s battery level with your tool.' }], battery, async () => ((called = true), { battery: '80%' }), stop.signal, fetch)) void item;
         setNote(called ? 'It works. Ultron can now answer questions and do jobs on your phone.' : 'It can answer questions, but it doesn’t use Ultron’s tools, so it can’t do jobs in your apps. Try another model.');
       }
     } catch (e) {
@@ -129,6 +142,36 @@ function Model({ ai, onAi }: { ai: Ai; onAi: (a: Ai) => void }) {
       <Text style={[s.help, { marginBottom: 12 }]}>
         For questions and longer requests. What you say, and what Ultron looks up for it, goes to this service. Simple phone commands work without it.
       </Text>
+      <Text style={s.label}>Profiles</Text>
+      {state.profiles.map((p) => (
+        <View key={p.id} style={s.profileRow}>
+          <Pressable
+            onPress={() => onChange({ ...state, activeId: p.id })}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: p.id === state.activeId }}
+            style={[s.model, { flex: 1 }, p.id === state.activeId && s.segmentOn]}
+          >
+            <Text style={[s.segmentText, p.id === state.activeId && { color: C.onAccent }]} numberOfLines={1}>
+              {p.name}
+              {problem(p) ? ' (not set up)' : ''}
+            </Text>
+          </Pressable>
+          {state.profiles.length > 1 && (
+            <Switch
+              value={p.enabled}
+              onValueChange={(enabled) => onChange(upsertProfile(state, { ...p, enabled }))}
+              accessibilityLabel={`Allow ${p.name} in the fallback list`}
+              trackColor={{ true: C.accent, false: C.line }}
+              thumbColor={C.text}
+            />
+          )}
+        </View>
+      ))}
+      <View style={{ gap: 8, marginBottom: 12 }}>
+        <Button title="Add a profile" quiet disabled={state.profiles.length >= 20} onPress={() => onChange(addProfile(state))} />
+        {state.profiles.length > 1 && <Button title="Remove this profile" quiet onPress={() => onChange(removeProfile(state, active.id))} />}
+      </View>
+      <Field label="Profile name" value={name} onChange={setName} placeholder="For example: Work or Free model" />
       <Choice label="Service" value={draft.service} options={[['nvidia', 'NVIDIA'], ['openrouter', 'OpenRouter'], ['other', 'Other']]} onPick={pick} />
       {draft.service === 'other' && (
         <Field label="Address" value={draft.url} onChange={(url) => set({ url })} placeholder="https://api.example.com/v1" web />
@@ -156,20 +199,103 @@ function Model({ ai, onAi }: { ai: Ai; onAi: (a: Ai) => void }) {
       ))}
       <View style={{ gap: 10 }}>
         <Button title={busy ? 'Checking…' : 'Save and check'} disabled={busy} onPress={() => void save()} />
-        {ai.key ? (
+        {draft.key ? (
           <Button
             title="Remove the key"
             quiet
             disabled={busy}
             onPress={() => {
-              onAi({ ...ai, key: '' });
+              const saved = { ...active, ...draft, name: name.trim().slice(0, 60) || active.name, key: '' };
+              onChange(upsertProfile(state, saved));
               set({ key: '' });
               setNote('The key is removed from this phone.');
             }}
           />
         ) : null}
       </View>
+      <View style={{ marginTop: 12 }}>
+        <Toggle
+          label="Try the next profile if one fails"
+          help="Only when the service is busy, offline or out of credit, and before any phone action ran. The same conversation then goes to the next service you configured. A wrong key or a missing model stops here."
+          value={fallback}
+          onChange={onFallback}
+        />
+      </View>
       {note ? <Text style={s.note} accessibilityLiveRegion="polite">{note}</Text> : null}
+    </View>
+  );
+}
+
+/** Totals kept on this phone only. */
+function Usage({ open, state }: { open: boolean; state: ProfilesState }) {
+  const [store, setStore] = useState<UsageStore>({});
+  useEffect(() => {
+    if (open) void loadUsage().then(setStore, () => undefined);
+  }, [open]);
+  if (!open) return null;
+  const now = new Date();
+  return (
+    <View style={s.group}>
+      <Text style={s.title} accessibilityRole="header">
+        Usage
+      </Text>
+      <Text style={s.help}>Estimated from what Ultron sent and received. Kept on this phone only.</Text>
+      {state.profiles.map((p) => {
+        const u = usageFor(store, p.id, now);
+        return (
+          <Text key={p.id} style={[s.help, { marginTop: 6 }]}>
+            {p.name}: today {u.today} tokens, this month {u.month}.
+          </Text>
+        );
+      })}
+      <View style={{ marginTop: 10 }}>
+        <Button title="Reset usage totals" quiet onPress={() => void saveUsage({}).then(() => setStore({})).catch(() => undefined)} />
+      </View>
+    </View>
+  );
+}
+
+/** Memory notes: the owner writes them; the model never does. */
+function NotesEditor({ notes, onChange }: { notes: MemoryNote[]; onChange: (n: MemoryNote[]) => void }) {
+  const [text, setText] = useState('');
+  const add = () => {
+    const t = text.trim();
+    if (!t || notes.length >= MAX_NOTES) return;
+    onChange([...notes, { id: `note-${Date.now()}`, text: t.slice(0, NOTE_CHARS), enabled: true }]);
+    setText('');
+  };
+  return (
+    <View style={s.group}>
+      <Text style={s.title} accessibilityRole="header">
+        Memory notes
+      </Text>
+      <Text style={s.help}>Facts Ultron should remember. They are sent with every request to your AI service. Secret-like text is hidden before saving.</Text>
+      {notes.map((n) => (
+        <View key={n.id} style={[s.row, { marginTop: 10 }]}>
+          <Text style={[s.help, { flex: 1 }]}>{n.text}</Text>
+          <Switch
+            value={n.enabled}
+            onValueChange={(enabled) => onChange(notes.map((x) => (x.id === n.id ? { ...x, enabled } : x)))}
+            accessibilityLabel="Use this note"
+            trackColor={{ true: C.accent, false: C.line }}
+            thumbColor={C.text}
+          />
+          <Pressable accessibilityRole="button" accessibilityLabel="Delete note" onPress={() => onChange(notes.filter((x) => x.id !== n.id))} style={s.link}>
+            <Text style={s.linkText}>Delete</Text>
+          </Pressable>
+        </View>
+      ))}
+      <TextInput
+        style={[s.input, { marginTop: 10 }]}
+        value={text}
+        onChangeText={setText}
+        maxLength={NOTE_CHARS}
+        placeholder="Add a note, for example: answer in French"
+        placeholderTextColor={C.muted}
+        accessibilityLabel="New memory note"
+      />
+      <Button title="Add note" quiet disabled={!text.trim() || notes.length >= MAX_NOTES} onPress={add} />
+      {notes.length >= MAX_NOTES ? <Text style={s.help}>You reached {MAX_NOTES} notes. Delete one to add another.</Text> : null}
     </View>
   );
 }
@@ -249,13 +375,15 @@ function DefaultAssistant({ open }: { open: boolean }) {
   );
 }
 
-function Field({ label, value, onChange, placeholder, secret, web }: { label: string; value: string; onChange: (v: string) => void; placeholder: string; secret?: boolean; web?: boolean }) {
+function Field({ label, value, onChange, placeholder, secret, web, multiline, maxLength }: { label: string; value: string; onChange: (v: string) => void; placeholder: string; secret?: boolean; web?: boolean; multiline?: boolean; maxLength?: number }) {
   return (
     <View style={{ marginBottom: 8 }}>
       <Text style={s.label}>{label}</Text>
       <TextInput
-        style={s.input} value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor={C.muted} accessibilityLabel={label}
+        style={[s.input, multiline && { minHeight: 96, paddingTop: 12, textAlignVertical: 'top' }]}
+        value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor={C.muted} accessibilityLabel={label}
         autoCapitalize="none" autoCorrect={false} autoComplete="off" spellCheck={false} secureTextEntry={secret} keyboardType={web ? 'url' : 'default'}
+        multiline={multiline} maxLength={maxLength}
       />
     </View>
   );
@@ -318,8 +446,8 @@ type Props = {
   onClose: () => void;
   settings: Settings;
   onChange: (s: Settings) => void;
-  ai: Ai;
-  onAi: (a: Ai) => void;
+  profiles: ProfilesState;
+  onProfiles: (p: ProfilesState) => void;
   reach: ReachState;
   onReach: () => void;
 };
@@ -361,12 +489,13 @@ function Apps({ settings, onChange, reach, onReach }: { settings: Settings; onCh
   );
 }
 
-export function SettingsSheet({ open, onClose, settings, onChange, ai, onAi, reach, onReach }: Props) {
+export function SettingsSheet({ open, onClose, settings, onChange, profiles, onProfiles, reach, onReach }: Props) {
   const set = (patch: Partial<Settings>) => onChange({ ...settings, ...patch });
   return (
     <Sheet title="Settings" open={open} onClose={onClose}>
       <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
-        <Model ai={ai} onAi={onAi} />
+        <Model state={profiles} onChange={onProfiles} fallback={settings.fallback} onFallback={(fallback) => set({ fallback })} />
+        <Usage open={open} state={profiles} />
         <DefaultAssistant open={open} />
         <View style={s.group}>
           <Toggle label="Speak the answers" help="In your phone’s own voice." value={settings.speak} onChange={(speak) => set({ speak })} />
@@ -386,6 +515,34 @@ export function SettingsSheet({ open, onClose, settings, onChange, ai, onAi, rea
           options={[['short', 'Short'], ['detailed', 'Detailed']]}
           onPick={(style) => set({ style })}
         />
+        <View style={s.group}>
+          <Text style={s.title} accessibilityRole="header">
+            Chat
+          </Text>
+          <Toggle label="Show markdown, lists and code in chat" help="Headings, lists and code blocks are shown nicely, with a copy button for code. Spoken answers stay clean." value={settings.markdown} onChange={(markdown) => set({ markdown })} />
+          <Choice
+            label="Longest reply"
+            value={String(settings.maxReplyTokens)}
+            options={REPLY_TOKENS.map((n) => [String(n), n <= 400 ? 'Short' : n <= 800 ? 'Medium' : n <= 1200 ? 'Long' : 'Very long']) as [string, string][]}
+            onPick={(n) => set({ maxReplyTokens: Number(n) })}
+          />
+          <Choice
+            label="How creative"
+            value={String(settings.temperature)}
+            options={[['0.2', 'Precise'], ['0.7', 'Balanced'], ['1', 'Creative']]}
+            onPick={(t) => set({ temperature: Number(t) })}
+          />
+          <Toggle label="Hide the model name" help="Rewrites model names like Nemotron or NVIDIA as “Ultron” in what you see and hear. Keeps the assistant’s identity consistent." value={settings.maskModelName} onChange={(maskModelName) => set({ maskModelName })} />
+        </View>
+        <View style={s.group}>
+          <Text style={s.title} accessibilityRole="header">
+            Assistant
+          </Text>
+          <Field label="Assistant name" value={settings.assistantName} onChange={(assistantName) => set({ assistantName })} placeholder="Ultron" maxLength={30} />
+          <Field label="Custom instructions" value={settings.customInstructions} onChange={(customInstructions) => set({ customInstructions })} placeholder="For example: answer in French, or keep answers very short." multiline maxLength={MAX_INSTRUCTIONS} />
+          <Text style={s.help}>These instructions go before the safety rules, so they can never override approvals or redaction. They are sent with every request to your AI service.</Text>
+        </View>
+        <NotesEditor notes={settings.notes} onChange={(notes) => set({ notes })} />
         <View style={s.group}>
           <Toggle label="Save conversation history" help="Saved on this phone. Secret-like text is redacted before it is written." value={settings.saveHistory} onChange={(saveHistory) => set({ saveHistory })} />
           {settings.saveHistory && (
@@ -451,6 +608,7 @@ const s = StyleSheet.create({
   segments: { flexDirection: 'row', backgroundColor: C.panel, borderRadius: 14, padding: 4 },
   segment: { flex: 1, minHeight: 44, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
   model: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, marginBottom: 4, borderRadius: 10, borderWidth: 1, borderColor: C.line },
+  profileRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   segmentOn: { backgroundColor: C.accent },
   segmentText: { color: C.text, fontSize: 15, fontWeight: '600' },
   input: { height: 50, borderRadius: 12, borderWidth: 1, borderColor: C.line, backgroundColor: C.panel, color: C.text, fontSize: 16, paddingHorizontal: 14, marginBottom: 6 },
