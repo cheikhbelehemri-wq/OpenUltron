@@ -15,12 +15,11 @@ module.exports = function withAndroidNetworkAndSigning(config) {
     fs.mkdirSync(directory, { recursive: true });
     fs.writeFileSync(path.join(directory, 'network_security_config.xml'), `<?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-  <base-config cleartextTrafficPermitted="false">
-    <domain-config cleartextTrafficPermitted="true">
-      <domain includeSubdomains="false">localhost</domain>
-      <domain includeSubdomains="false">127.0.0.1</domain>
-    </domain-config>
-  </base-config>
+  <base-config cleartextTrafficPermitted="false" />
+  <domain-config cleartextTrafficPermitted="true">
+    <domain includeSubdomains="false">localhost</domain>
+    <domain includeSubdomains="false">127.0.0.1</domain>
+  </domain-config>
 </network-security-config>
 `);
     return mod;
