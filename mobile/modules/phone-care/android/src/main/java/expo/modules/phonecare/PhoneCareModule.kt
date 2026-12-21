@@ -30,7 +30,9 @@ import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -66,6 +68,8 @@ class PhoneCareModule : Module() {
   @Volatile private var cancelled = false
   @Volatile private var last: Scan? = null
   private var clearing: Promise? = null
+  private var picking: Promise? = null // the file picker is open
+  private var pickWanted: String? = null
   @Volatile private var work: Work? = null // while Ultron uses other apps for the owner
   private var asking: CompletableDeferred<Boolean>? = null // Android's question about the internet block
 
@@ -378,6 +382,20 @@ class PhoneCareModule : Module() {
       }
     }
 
+    /** Opens Android's file picker for one image or document. See Pick.kt. Null when the owner picked nothing. */
+    AsyncFunction("pickAttachment") { kind: String, promise: Promise ->
+      if (picking != null) throw CareException("The file picker is still open.")
+      picking = promise
+      pickWanted = kind
+      try {
+        appContext.throwingActivity.startActivityForResult(Pick.intent(kind), Pick.REQUEST)
+      } catch (_: ActivityNotFoundException) {
+        picking = null
+        pickWanted = null
+        throw CareException("This phone has no file picker.")
+      }
+    }.runOnQueue(Queues.MAIN)
+
     /**
      * Keeps timers and answers coming while Ultron works behind another app: React Native
      * stops them otherwise. It ends with the JavaScript task "UltronBusy".
@@ -403,6 +421,26 @@ class PhoneCareModule : Module() {
       if (result.requestCode == CLEAR_CACHES) {
         clearing?.resolve(result.resultCode == Activity.RESULT_OK)
         clearing = null
+      }
+      if (result.requestCode == Pick.REQUEST) {
+        val waiting = picking
+        val wanted = pickWanted ?: "document"
+        picking = null
+        pickWanted = null
+        val uri = result.data?.data
+        if (waiting != null) {
+          if (result.resultCode != Activity.RESULT_OK || uri == null) {
+            waiting.resolve(null)
+          } else {
+            CoroutineScope(Dispatchers.IO).launch {
+              try {
+                waiting.resolve(Pick.read(context, uri, wanted))
+              } catch (e: Exception) {
+                waiting.reject(CareException(e.message ?: "I couldn’t read that file."))
+              }
+            }
+          }
+        }
       }
     }
     // "Force stop" ends the block and its checks, so opening Ultron puts it back.
