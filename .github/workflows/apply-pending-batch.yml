@@ -1,7 +1,11 @@
 name: Apply pending mobile batch
 
 on:
-  workflow_dispatch:
+  push:
+    branches:
+      - copilot/ultron-roadmap
+    paths:
+      - .github/workflows/apply-pending-batch.yml
 
 permissions:
   contents: write
