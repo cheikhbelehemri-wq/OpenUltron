@@ -34,8 +34,9 @@
 ## Errors log
 - Earlier temporary workflow and `.pending/*` patch files (commits `dbd8fef`..`ed538aa`, temp `apply` job in `android.yml`) were removed in `e16bdb4`; `android.yml` is back to its original content. Those commits remain in history but are harmless.
 - The batch after that was pushed file by file (`3b24bda`..`cb06079`, plus `e16bdb4` and docs commits); `git diff FETCH_HEAD` against the local worktree was empty.
+- Last batch pushed file by file (`0da48f3`..`6f5107e`); remote check matched the local worktree for all code files. Android CI not triggered because Actions is disabled; `android.yml` was not changed.
 
 ## What the user must do
 1. Re-enable Actions for `cheikhbelehemri-wq/OpenUltron`: GitHub → Actions tab → enable workflows (or Settings → Actions → Allow all actions).
 2. Run `Android CI` on `copilot/ultron-roadmap` and check the APK artifact `openultron-release-apk`.
-3. Install the APK on a phone and go through the test list in `mobile/STEPS.md` (step 5 and step 9 items for attachments, scheduled tasks, translation and the wizard).
+3. Install the APK on a phone and go through the test list in `mobile/STEPS.md` (step 5, and step 7 in the table of what was built).
