@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react';
 import { AppState, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { fetch } from 'expo/fetch';
+import * as Speech from 'expo-speech';
 import { SERVICES, modelIds, problem, think, type Ai, type Service } from '../brain';
 import { canUseApps, canWake, care, setWake, type ReachState, type Wake } from '../phone/care';
 import type { Group } from '../phone/commands';
 import { TOOLS } from '../phone/tools';
 import { activeProfile, addProfile, removeProfile, upsertProfile, type ProfilesState } from '../profiles';
 import { MAX_INSTRUCTIONS, MAX_NOTES, NOTE_CHARS, REPLY_TOKENS, type MemoryNote } from '../settings';
+import { MAX_SKILLS, SKILL_DESC_CHARS, SKILL_INSTRUCTIONS_CHARS, SKILL_NAME_CHARS, addSkill, type Skill } from '../skills';
+import { DEFAULT_PITCH, DEFAULT_SPEED, PITCHES, SPEEDS, type VoicePrefs } from '../speech';
 import { loadUsage, saveUsage, type Settings } from '../storage';
 import { usageFor, type UsageStore } from '../usage';
 import { C } from '../theme';
@@ -300,23 +303,154 @@ function NotesEditor({ notes, onChange }: { notes: MemoryNote[]; onChange: (n: M
   );
 }
 
-/** Does the phone really speak? If not, why, and where to change it. */
-function VoiceTest({ language }: { language: Settings['language'] }) {
+/** The owner's skills: a name, a short note and steps. The model never writes them. */
+function SkillsEditor({ skills, onChange }: { skills: Skill[]; onChange: (s: Skill[]) => void }) {
+  const [name, setName] = useState('');
+  const [about, setAbout] = useState('');
+  const [how, setHow] = useState('');
+  const full = skills.length >= MAX_SKILLS;
+  const add = () => {
+    if (!how.trim() || full) return;
+    onChange(addSkill(skills, { name, description: about, instructions: how }));
+    setName('');
+    setAbout('');
+    setHow('');
+  };
+  return (
+    <View style={s.group}>
+      <Text style={s.title} accessibilityRole="header">
+        Custom skills
+      </Text>
+      <Text style={s.help}>
+        Your own recipes: a name, a short note and the steps Ultron should follow. Enabled skills go with every request as user data before the safety rules, so they never override approvals or redaction. Secret-like text is hidden before saving.
+      </Text>
+      {skills.map((k) => (
+        <View key={k.id} style={[s.row, { marginTop: 10, alignItems: 'flex-start' }]}>
+          <View style={{ flex: 1 }}>
+            <Text style={s.label}>{k.name}</Text>
+            {k.description ? <Text style={s.help}>{k.description}</Text> : null}
+            <Text style={s.help}>{k.instructions}</Text>
+          </View>
+          <Switch
+            value={k.enabled}
+            onValueChange={(enabled) => onChange(skills.map((x) => (x.id === k.id ? { ...x, enabled } : x)))}
+            accessibilityLabel={`Use the skill ${k.name}`}
+            trackColor={{ true: C.accent, false: C.line }}
+            thumbColor={C.text}
+          />
+          <Pressable accessibilityRole="button" accessibilityLabel={`Delete the skill ${k.name}`} onPress={() => onChange(skills.filter((x) => x.id !== k.id))} style={s.link}>
+            <Text style={s.linkText}>Delete</Text>
+          </Pressable>
+        </View>
+      ))}
+      {full ? <Text style={[s.help, { marginTop: 8 }]}>You reached {MAX_SKILLS} skills. Delete one to add another.</Text> : null}
+      <TextInput
+        style={[s.input, { marginTop: 10 }]}
+        value={name}
+        onChangeText={setName}
+        maxLength={SKILL_NAME_CHARS}
+        placeholder="Skill name, for example: Trip planner"
+        placeholderTextColor={C.muted}
+        accessibilityLabel="New skill name"
+      />
+      <TextInput
+        style={s.input}
+        value={about}
+        onChangeText={setAbout}
+        maxLength={SKILL_DESC_CHARS}
+        placeholder="Short description"
+        placeholderTextColor={C.muted}
+        accessibilityLabel="New skill description"
+      />
+      <TextInput
+        style={[s.input, { minHeight: 96, paddingTop: 12, textAlignVertical: 'top' }, /[\u0600-\u06ff]/u.test(how) && { writingDirection: 'rtl', textAlign: 'right' }]}
+        value={how}
+        onChangeText={setHow}
+        maxLength={SKILL_INSTRUCTIONS_CHARS}
+        multiline
+        placeholder="Steps to follow, for example: always list three choices first"
+        placeholderTextColor={C.muted}
+        accessibilityLabel="New skill instructions"
+      />
+      <Button title="Add skill" quiet disabled={!how.trim() || full} onPress={add} />
+    </View>
+  );
+}
+
+/** Choose the phone voice, its speed and its pitch, and hear a short example. */
+function Voice({ language, prefs, onChange }: { language: Settings['language']; prefs: VoicePrefs; onChange: (p: VoicePrefs) => void }) {
+  const [voices, setVoices] = useState<Speech.Voice[]>([]);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void Speech.getAvailableVoicesAsync().then((all) => {
+      if (active) setVoices(all);
+    }, () => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+  const lang = language === 'auto' ? 'en' : language;
+  const matching = voices.filter((v) => (v.language || '').toLowerCase().startsWith(lang)).slice(0, 8);
   const test = async () => {
     setBusy(true);
     setNote('');
     const example = language === 'hi' ? 'नमस्ते। मैं अल्ट्रॉन हूँ।' : language === 'ar' ? 'مرحبًا. أنا ألترون.' : 'Hello. I am Ultron, and this is my voice.';
-    const how = await say(example, language, new AbortController().signal);
+    const how = await say(example, language, new AbortController().signal, prefs);
     setNote(SILENT[how] ?? 'That was my voice. If you heard nothing, check the media volume and whether headphones or a speaker are connected.');
     setBusy(false);
   };
   return (
-    <View style={{ gap: 10, marginTop: 10 }}>
-      <Button title={busy ? 'Speaking…' : 'Test the voice'} quiet disabled={busy} onPress={() => void test()} />
+    <View style={{ gap: 4, marginTop: 6 }}>
+      <Text style={s.label}>Voice</Text>
+      <Pressable
+        onPress={() => onChange({ ...prefs, voice: '' })}
+        accessibilityRole="radio"
+        accessibilityState={{ checked: !prefs.voice }}
+        style={[s.model, !prefs.voice && s.segmentOn]}
+      >
+        <Text style={[s.segmentText, !prefs.voice && { color: C.onAccent }]}>Phone default</Text>
+      </Pressable>
+      {matching.map((v) => {
+        const on = prefs.voice === v.identifier;
+        return (
+          <Pressable
+            key={v.identifier}
+            onPress={() => onChange({ ...prefs, voice: v.identifier })}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: on }}
+            style={[s.model, on && s.segmentOn]}
+          >
+            <Text style={[s.segmentText, on && { color: C.onAccent }]} numberOfLines={1}>
+              {v.name || v.identifier}
+              {v.quality === Speech.VoiceQuality.Enhanced ? ' (high quality)' : ''}
+            </Text>
+          </Pressable>
+        );
+      })}
+      {prefs.voice && !matching.some((v) => v.identifier === prefs.voice) ? (
+        <Text style={s.help}>The saved voice is not on this phone now. The phone’s default voice is used instead.</Text>
+      ) : null}
+      <Choice
+        label="Speed"
+        value={String(prefs.speed ?? DEFAULT_SPEED)}
+        options={SPEEDS.map(([n, name]) => [String(n), name]) as [string, string][]}
+        onPick={(n) => onChange({ ...prefs, speed: Number(n) })}
+      />
+      <Choice
+        label="Pitch"
+        value={String(prefs.pitch ?? DEFAULT_PITCH)}
+        options={PITCHES.map(([n, name]) => [String(n), name]) as [string, string][]}
+        onPick={(n) => onChange({ ...prefs, pitch: Number(n) })}
+      />
+      <View style={{ marginTop: 8 }}>
+        <Button title={busy ? 'Speaking…' : 'Preview the voice'} quiet disabled={busy} onPress={() => void test()} />
+      </View>
       {note ? <Text style={s.note} accessibilityLiveRegion="polite">{note}</Text> : null}
-      {note && care ? <Button title="Open your phone’s voice settings" quiet onPress={() => void care!.openPage('com.android.settings.TTS_SETTINGS', {}).catch(() => setNote('This phone has no such page.'))} /> : null}
+      {note && care ? (
+        <Button title="Open your phone’s voice settings" quiet onPress={() => void care!.openPage('com.android.settings.TTS_SETTINGS', {}).catch(() => setNote('This phone has no such page.'))} />
+      ) : null}
     </View>
   );
 }
@@ -499,7 +633,13 @@ export function SettingsSheet({ open, onClose, settings, onChange, profiles, onP
         <DefaultAssistant open={open} />
         <View style={s.group}>
           <Toggle label="Speak the answers" help="In your phone’s own voice." value={settings.speak} onChange={(speak) => set({ speak })} />
-          {settings.speak && <VoiceTest language={settings.language} />}
+          {settings.speak && (
+            <Voice
+              language={settings.language}
+              prefs={{ voice: settings.voice, speed: settings.voiceSpeed, pitch: settings.voicePitch }}
+              onChange={(p) => set({ voice: p.voice ?? '', voiceSpeed: p.speed ?? DEFAULT_SPEED, voicePitch: p.pitch ?? DEFAULT_PITCH })}
+            />
+          )}
         </View>
         {canWake && settings.access.screen && <HeyUltron open={open} reach={reach} />}
         <Choice
@@ -543,6 +683,7 @@ export function SettingsSheet({ open, onClose, settings, onChange, profiles, onP
           <Text style={s.help}>These instructions go before the safety rules, so they can never override approvals or redaction. They are sent with every request to your AI service.</Text>
         </View>
         <NotesEditor notes={settings.notes} onChange={(notes) => set({ notes })} />
+        <SkillsEditor skills={settings.skills} onChange={(skills) => set({ skills })} />
         <View style={s.group}>
           <Toggle label="Save conversation history" help="Saved on this phone. Secret-like text is redacted before it is written." value={settings.saveHistory} onChange={(saveHistory) => set({ saveHistory })} />
           {settings.saveHistory && (
