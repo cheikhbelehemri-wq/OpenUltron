@@ -4,7 +4,14 @@ on:
   workflow_dispatch:
     inputs:
       run_id:
-        description: "Android CI run ID"
+        description: "Workflow run ID that holds the APK artifact"
+        required: true
+      artifact:
+        description: "Artifact name"
+        required: false
+        default: "openultron-release-apk"
+      tag:
+        description: "Release tag"
         required: true
 
 permissions:
@@ -18,7 +25,7 @@ jobs:
       - name: Download APK artifact
         uses: actions/download-artifact@v4
         with:
-          name: openultron-release-apk
+          name: ${{ inputs.artifact }}
           run-id: ${{ inputs.run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: out
@@ -26,10 +33,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          mv out/app-release.apk out/ultron-mobile.apk
-          gh release create "mobile-build-${{ inputs.run_id }}" out/ultron-mobile.apk \
+          apk=$(find out -name '*.apk' | head -n 1)
+          test -n "$apk"
+          cp "$apk" out/ultron.apk
+          gh release create "${{ inputs.tag }}" out/ultron.apk \
             --repo "${{ github.repository }}" \
-            --target feat/mobile-app \
-            --title "Ultron mobile build ${{ inputs.run_id }}" \
+            --title "Ultron APK ${{ inputs.tag }}" \
             --prerelease \
-            --notes "Release APK built by Android CI run ${{ inputs.run_id }} from feat/mobile-app."
+            --notes "APK from workflow run ${{ inputs.run_id }}."
