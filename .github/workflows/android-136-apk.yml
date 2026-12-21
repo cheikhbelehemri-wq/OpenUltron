@@ -37,12 +37,11 @@ jobs:
         run: |
           SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           SM="$SDK/cmdline-tools/latest/bin/sdkmanager"
-          echo "::warning title=diag::SDK=$SDK SM=$SM"
           echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
           dirname "$SM" >> "$GITHUB_PATH"
           yes | "$SM" --licenses > /tmp/lic.log 2>&1 || true
-          if ! "$SM" "platforms;android-37" "build-tools;37.0.0" "ndk;27.0.12077973" "platform-tools" > /tmp/sdk.log 2>&1; then
+          if ! "$SM" "platforms;android-37.0" "build-tools;37.0.0" "ndk;27.0.12077973" "platform-tools" > /tmp/sdk.log 2>&1; then
             MSG="$(tr '\n' '|' < /tmp/sdk.log | tr -d '\r' | cut -c1-4000)"
             echo "::error title=sdkmanager failed::$MSG"
             exit 1
