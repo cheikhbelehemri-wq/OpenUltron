@@ -2,7 +2,8 @@ import * as Haptics from 'expo-haptics';
 import { fetch } from 'expo/fetch';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppRegistry, AppState, Platform } from 'react-native';
-import { AiError, SERVICES, problem, redact, thinkWithFallback, type Ai, type Done, type Message } from './brain';
+import { AiError, SERVICES, problem, redact, textOf, thinkWithFallback, type Ai, type Done, type Message } from './brain';
+import { buildUserMessage, supportsImages, type Attachment } from './attachments';
 import { friendlyLine } from './aiErrors';
 import { cutLastTurn, linesThroughLastUser } from './chat';
 import { fallbackChain, type ProfilesState } from './profiles';
@@ -20,6 +21,7 @@ import { Screen, type Answer, type Step } from './phone/screen';
 import { aloud, onlyName, whileLocked, yesNo } from './phone/spoken';
 import { toolsFor } from './phone/tools';
 import { loadUsage, saveUsage, type Settings } from './storage';
+import { activeSkills } from './skills';
 import { cleanForSpeech, speakable, systemPrompt, takeSentences, toolLabel } from './text';
 import { SILENT, doneTalking, hear, say } from './voice';
 
@@ -133,7 +135,7 @@ export function useUltron(ai: Ai, settings: Settings, onSettings: (s: Settings) 
       ...active,
       updatedAt: new Date().toISOString(),
       messages: history.current.filter((m): m is Message & { role: 'user' | 'assistant' } => m.role === 'user' || m.role === 'assistant')
-        .map(({ role, content }) => ({ role, content: redact(content) })),
+        .map(({ role, content }) => ({ role, content: redact(textOf(content)) })),
     };
     activeConversation.current = saved;
     try {
@@ -170,7 +172,7 @@ export function useUltron(ai: Ai, settings: Settings, onSettings: (s: Settings) 
       // Its button shows over other apps, so it may talk there too.
       if (signal.aborted || unheard.current === signal || (AppState.currentState === 'background' && !(await reachOn()))) return;
       if (moves) go('speaking');
-      const how = await say(clean, cfg.current.language, signal);
+      const how = await say(clean, cfg.current.language, signal, { voice: cfg.current.voice, speed: cfg.current.voiceSpeed, pitch: cfg.current.voicePitch });
       if (how === 'said') silent.current = '';
       const why = SILENT[how];
       if (why) unheard.current = signal;
@@ -249,9 +251,11 @@ export function useUltron(ai: Ai, settings: Settings, onSettings: (s: Settings) 
   }, [ask, onShow]);
 
   const respond = useCallback(
-    async (text: string, signal: AbortSignal, spoken: boolean, assistantSession = false, prepared?: { history: Message[] }) => {
+    async (text: string, signal: AbortSignal, spoken: boolean, assistantSession = false, prepared?: { history: Message[] }, attachments?: Attachment[]) => {
       go('thinking');
-      if (!prepared) add('user', text);
+      const sent = buildUserMessage(text, attachments ?? [], supportsImages(model.current));
+      if (!prepared) add('user', sent.display || text);
+      if (!prepared && sent.note) add('note', sent.note);
       const again = !prepared && !!asked.current && isAgain(text);
       const meant = again ? asked.current : text;
       asked.current = meant;
@@ -266,7 +270,8 @@ export function useUltron(ai: Ai, settings: Settings, onSettings: (s: Settings) 
           messages: [],
         };
       }
-      if (!prepared) history.current.push({ role: 'user', content: again ? `${text} (Do this again: ${meant})` : text });
+      const userTurn: Message = { role: 'user', content: again ? `${sent.plain} (Do this again: ${meant})` : sent.plain };
+      if (!prepared) history.current.push(userTurn);
       void persistConversation();
       const s = cfg.current;
       const groups = groupsOn(s.access).filter((g) => (g !== 'care' || care) && (g !== 'screen' || canUseApps));
@@ -363,11 +368,12 @@ export function useUltron(ai: Ai, settings: Settings, onSettings: (s: Settings) 
         } else if (problem(model.current)) tell(NEEDS_AI);
         else {
           const messages: Message[] = [
-            { role: 'system', content: systemPrompt(s, groups.length ? stamp(new Date()) : '', groups.includes('screen'), groups.includes('screen') ? front : '', { markdown: s.markdown, customInstructions: s.customInstructions, assistantName: s.assistantName, notes: s.notes, maskModelName: s.maskModelName }) },
+            { role: 'system', content: systemPrompt(s, groups.length ? stamp(new Date()) : '', groups.includes('screen'), groups.includes('screen') ? front : '', { markdown: s.markdown, customInstructions: s.customInstructions, assistantName: s.assistantName, notes: s.notes, skills: activeSkills(s.skills), maskModelName: s.maskModelName }) },
             // A worked example holds the persona better than the prompt alone.
             { role: 'user', content: 'Who are you, and are you made by NVIDIA?' },
             { role: 'assistant', content: 'I am Ultron, an Artificial Intelligence created by your creator.' },
-            ...history.current.slice(-s.historyWindow),
+            // Images go only with the request they came with; older turns keep the plain text.
+            ...history.current.slice(-s.historyWindow).map((m) => (m === userTurn && sent.content !== sent.plain && userTurn.content === sent.plain ? { ...m, content: sent.content } : m)),
           ];
           const chain = profiles ? fallbackChain(profiles) : [];
           const attempts = chain.length
@@ -408,7 +414,7 @@ export function useUltron(ai: Ai, settings: Settings, onSettings: (s: Settings) 
         if (full.trim()) {
           history.current.push({ role: 'assistant', content: cleanForSpeech(full, s.maskModelName) });
           void persistConversation();
-          const tokens = estimateTokens(text) + estimateTokens(full);
+          const tokens = estimateTokens(sent.plain) + estimateTokens(full);
           if (tokens > 0) void loadUsage().then((u) => saveUsage(addUsage(u, answeredId, tokens, new Date()))).catch(() => undefined);
         }
         await mouth.current;
@@ -490,12 +496,12 @@ export function useUltron(ai: Ai, settings: Settings, onSettings: (s: Settings) 
   }, [listen, stop]);
 
   const send = useCallback(
-    (text: string) => {
+    (text: string, attachments?: Attachment[]) => {
       const t = text.trim();
-      if (!t) return;
+      if (!t && !attachments?.length) return;
       const signal = begin();
       spokenTurn.current = false;
-      void respond(t, signal, false);
+      void respond(t, signal, false, false, undefined, attachments);
     },
     [begin, respond],
   );
