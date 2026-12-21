@@ -5,6 +5,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { NO_AI } from './src/brain';
 import { activeProfile, type ProfilesState } from './src/profiles';
 import { Talk } from './src/screens/Talk';
+import { Wizard } from './src/screens/Wizard';
 import { DEFAULTS, loadAi, loadSettings, saveAi, saveSettings, type Settings } from './src/storage';
 import { C } from './src/theme';
 
@@ -39,7 +40,7 @@ export default function App() {
   return (
     <SafeAreaProvider style={{ backgroundColor: C.bg }}>
       <StatusBar style="light" />
-      {loaded ? <Talk ai={ai} profiles={profiles} onProfiles={changeProfiles} settings={settings} onSettings={change} /> : <View style={{ flex: 1, backgroundColor: C.bg }} />}
+      {loaded ? (settings.onboarded ? <Talk ai={ai} profiles={profiles} onProfiles={changeProfiles} settings={settings} onSettings={change} /> : <Wizard settings={settings} profiles={profiles} onChange={change} onProfiles={changeProfiles} />) : <View style={{ flex: 1, backgroundColor: C.bg }} />}
     </SafeAreaProvider>
   );
 }
