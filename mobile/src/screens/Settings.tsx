@@ -11,6 +11,7 @@ import { MAX_INSTRUCTIONS, MAX_NOTES, NOTE_CHARS, REPLY_TOKENS, type MemoryNote 
 import { MAX_SKILLS, SKILL_DESC_CHARS, SKILL_INSTRUCTIONS_CHARS, SKILL_NAME_CHARS, addSkill, type Skill } from '../skills';
 import { DEFAULT_PITCH, DEFAULT_SPEED, PITCHES, SPEEDS, type VoicePrefs } from '../speech';
 import { loadUsage, saveUsage, type Settings } from '../storage';
+import { TasksEditor } from './Tasks';
 import { usageFor, type UsageStore } from '../usage';
 import { C } from '../theme';
 import { Button, Sheet } from '../ui';
@@ -684,6 +685,10 @@ export function SettingsSheet({ open, onClose, settings, onChange, profiles, onP
         </View>
         <NotesEditor notes={settings.notes} onChange={(notes) => set({ notes })} />
         <SkillsEditor skills={settings.skills} onChange={(skills) => set({ skills })} />
+        <TasksEditor tasks={settings.tasks} onChange={(tasks) => set({ tasks })} />
+        <View style={s.group}>
+          <Button title="Run the setup wizard again" quiet onPress={() => onChange({ ...settings, onboarded: false })} />
+        </View>
         <View style={s.group}>
           <Toggle label="Save conversation history" help="Saved on this phone. Secret-like text is redacted before it is written." value={settings.saveHistory} onChange={(saveHistory) => set({ saveHistory })} />
           {settings.saveHistory && (
