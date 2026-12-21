@@ -22,6 +22,7 @@ import { aloud, onlyName, whileLocked, yesNo } from './phone/spoken';
 import { toolsFor } from './phone/tools';
 import { loadUsage, saveUsage, type Settings } from './storage';
 import { activeSkills } from './skills';
+import { dueTasks, markRun, type Task } from './tasks';
 import { cleanForSpeech, speakable, systemPrompt, takeSentences, toolLabel } from './text';
 import { SILENT, doneTalking, hear, say } from './voice';
 
@@ -251,10 +252,12 @@ export function useUltron(ai: Ai, settings: Settings, onSettings: (s: Settings) 
   }, [ask, onShow]);
 
   const respond = useCallback(
-    async (text: string, signal: AbortSignal, spoken: boolean, assistantSession = false, prepared?: { history: Message[] }, attachments?: Attachment[]) => {
+    async (text: string, signal: AbortSignal, spoken: boolean, assistantSession = false, prepared?: { history: Message[]; userLabel?: string; noTools?: boolean }, attachments?: Attachment[]) => {
+      const scheduled = !!prepared?.userLabel;
       go('thinking');
       const sent = buildUserMessage(text, attachments ?? [], supportsImages(model.current));
       if (!prepared) add('user', sent.display || text);
+      else if (prepared.userLabel) add('user', prepared.userLabel);
       if (!prepared && sent.note) add('note', sent.note);
       const again = !prepared && !!asked.current && isAgain(text);
       const meant = again ? asked.current : text;
@@ -271,10 +274,11 @@ export function useUltron(ai: Ai, settings: Settings, onSettings: (s: Settings) 
         };
       }
       const userTurn: Message = { role: 'user', content: again ? `${sent.plain} (Do this again: ${meant})` : sent.plain };
-      if (!prepared) history.current.push(userTurn);
+      if (!prepared || scheduled) history.current.push(userTurn);
       void persistConversation();
       const s = cfg.current;
-      const groups = groupsOn(s.access).filter((g) => (g !== 'care' || care) && (g !== 'screen' || canUseApps));
+      // A scheduled task never gets phone tools: it only asks the model and shows the answer.
+      const groups = scheduled || prepared?.noTools ? [] : groupsOn(s.access).filter((g) => (g !== 'care' || care) && (g !== 'screen' || canUseApps));
       const { service, url } = model.current;
       const work = new Screen(
         {
@@ -290,7 +294,9 @@ export function useUltron(ai: Ai, settings: Settings, onSettings: (s: Settings) 
 
       // Each finished sentence is voiced in order, so speech starts early.
       const talks = await reachOn();
-      const speak = (sentence: string) => void voice(sentence, signal);
+      const speak = (sentence: string) => {
+        if (!scheduled) void voice(sentence, signal);
+      };
       // A longer job is silent for a while. Whoever asked by voice hears that it was understood.
       const soon = spoken ? setTimeout(() => {
         const ways = MOMENT[s.language];
@@ -318,7 +324,7 @@ export function useUltron(ai: Ai, settings: Settings, onSettings: (s: Settings) 
       try {
         const isHere = (name: string) => matchApp(installed.current, name).length > 0 || installed.current.some((a) => findApp(name)?.android?.includes(a.id));
         const front = inFront() || !care ? '' : await care.front().catch(() => '');
-        let command = parseCommand(meant, new Date(), (name) => matchApp(installed.current, name).length > 0);
+        let command = scheduled ? null : parseCommand(meant, new Date(), (name) => matchApp(installed.current, name).length > 0);
         // "Open messages" over LinkedIn, on a phone without an app of that name, means the ones in LinkedIn.
         if (front && command?.name === 'phone_open_app' && installed.current.length && !isHere(String(command.args.name))) command = null;
         const target = command || !groups.includes('screen') ? null : aim(meant, !!front, isHere);
@@ -506,6 +512,21 @@ export function useUltron(ai: Ai, settings: Settings, onSettings: (s: Settings) 
     [begin, respond],
   );
 
+  /** Run one scheduled task as a chat answer, with no phone tools and no spoken reply. */
+  const runTask = useCallback(
+    (task: Task) =>
+      new Promise<void>((done) => {
+        const signal = begin();
+        spokenTurn.current = false;
+        void respond(task.instructions, signal, false, false, {
+          history: history.current.slice(),
+          userLabel: `Scheduled task: ${task.name}`,
+          noTools: true,
+        }).finally(done);
+      }),
+    [begin, respond],
+  );
+
   /** Ask the last request again, replacing its answer. */
   const regenerate = useCallback(() => {
     const cut = cutLastTurn(history.current);
@@ -648,6 +669,24 @@ export function useUltron(ai: Ai, settings: Settings, onSettings: (s: Settings) 
     () => () => turn.current?.abort(),
     [],
   );
+
+  // Scheduled tasks run once when the app opens, if their time has passed today.
+  const tasksChecked = useRef(false);
+  useEffect(() => {
+    if (tasksChecked.current) return;
+    tasksChecked.current = true;
+    const now = new Date();
+    const due = dueTasks(cfg.current.tasks, now);
+    if (!due.length) return;
+    if (problem(model.current)) {
+      add('note', 'Scheduled tasks are due, but they need an AI model. Add one in Settings.');
+      return;
+    }
+    onSettings({ ...cfg.current, tasks: markRun(cfg.current.tasks, due.map((t) => t.id), now) });
+    void (async () => {
+      for (const task of due) await runTask(task);
+    })();
+  }, [add, onSettings, runTask]);
 
   return { phase, lines, conversations, working: tool, heard, question, orb, tap, send, stop, startAssistant, regenerate, editAndResend, clear, openConversation, renameConversation, deleteConversation, deleteAllConversations };
 }
