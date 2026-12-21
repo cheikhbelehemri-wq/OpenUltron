@@ -29,7 +29,7 @@ With "Work in my apps" on, a small round button stays on top of your other apps.
 - "Still not opened" or "Try again" repeats your last request.
 - **It talks back:** answers, problems and questions are spoken. If you asked by voice, you can
   answer a question with "yes", "no" or "always". Deleting and paying still need a tap.
-- No sound? Settings, **Test the voice** tells you why.
+- No sound? Settings, **Preview the voice** tells you why.
 - While Ultron works, the button turns into a stop button.
 - Drag it to another place, or hide it in Settings. It never shows on the lock screen.
 
@@ -163,6 +163,16 @@ switch it on.
 Before it changes or deletes a contact or event, it shows you exactly what will happen and
 waits for your tap.
 
+## Chat, voice and extras
+
+- **Attachments:** up to 3 per message. Pictures are shrunk to 1024 px and about 1.5 MB and sent as image input when the model can see images; otherwise only the file details are sent and you are told. Text files (TXT, MD, CSV, JSON, code) go in the message as a code block with the file name, up to 20,000 characters. PDF shows a clear “not supported yet” message. Secret-like text is redacted before sending and saving. The chips above the box show each file; tap × to remove it. Nothing is kept on disk, and pictures are sent only with their own message.
+- **Voice:** Settings lets you pick the phone voice, speed and pitch, and preview it. Default settings use the phone's own voice.
+- **Custom skills:** up to 10 recipes (name, short description, steps) in Settings. Enable, disable or delete them. Enabled ones go with every request as user data before the safety rules, so they never override approvals or redaction.
+- **Scheduled tasks:** up to 5 jobs (name, instructions, a 24-hour time, every day or one weekday) in Settings. When you open the app, jobs due today run once. They only ask the AI model — no phone tools, no spoken reply — and the answer appears in the chat marked “Scheduled task”. Nothing runs while the app is closed.
+- **First run:** a four-page wizard (welcome, language, optional AI key, done) appears once. Settings can run it again.
+- **Translation:** the round-arrow button translates typed text, or copied text when the box is empty, into Arabic or English with a clear request to the model and no phone actions. You can also start with “ترجم” or “translate”. Up to 4,000 characters.
+- **Not built yet:** Android share sheet (receiving text from other apps), Quick Settings tile, home-screen widget, and running tasks in the background.
+
 ## Clean the phone
 
 Open Phone care, the phone icon at the top.
@@ -211,6 +221,9 @@ can pass them on. You need it only for these:
 - **Delete files by AI.** Only you can, in Phone care.
 - **Most of this on an iPhone.** Apple doesn't allow it. The iPhone version has the assistant
   only, and has not been built or tested.
+- **Run a scheduled task while the app is closed, or act on the phone from it.** Tasks run only
+  when you open Ultron, and only ask the AI model.
+- **PDF attachments, share sheet, Quick Settings tile and widget.** These need native code.
 
 ## Your privacy
 

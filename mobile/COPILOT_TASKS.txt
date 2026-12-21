@@ -1,0 +1,123 @@
+OPENULTRON AUTOPILOT PLAN
+=========================
+Read this ENTIRE file before doing anything. Follow it exactly.
+It says what to build, in which order, how to verify each step, and when you must stop.
+Put this file at mobile/COPILOT_TASKS.txt. The progress log lives in mobile/COPILOT_PROGRESS.md.
+
+
+0. TARGET
+---------
+- Repo: my fork cheikhbelehemri-wq/OpenUltron. Base branch: feat/mobile-app.
+- Work ONLY inside mobile/ and .github/workflows/android.yml. Never touch desktop, Python or frontend code.
+- Use ONE work branch named copilot/ultron-roadmap, created from feat/mobile-app (reuse it if it already exists).
+- Open ONE pull request from that branch into feat/mobile-app OF MY FORK. NEVER open a pull request against vikas-kashyap97/OpenUltron.
+- Do not ask me questions while working. If something is ambiguous, pick the safest and smallest option and record it under DECISIONS in the progress file.
+- Already implemented, do NOT redo or rewrite: Arabic/Auto language and RTL, local conversation history, model-list loading, APK build flags and optional stable signing, Android default-assistant mode (VoiceInteractionService).
+
+
+1. NON-NEGOTIABLE RULES (never break these)
+-------------------------------------------
+1. redact() must run before anything is sent to the AI model or saved to disk, including every new feature (attachments, notes, history, translation).
+2. Keep the approval prompts before send / buy / delete actions.
+3. Keep the refusal to work in banking, payment and password apps (Screen.kt rules).
+4. API keys live only in expo-secure-store. Never in plain storage, logs, git, or the progress file.
+5. No network endpoints except the AI services the user configured.
+6. Never remove features, delete Kotlin code, disable lint or any check, skip CI steps, or lower build requirements to make something pass.
+7. Never use SYSTEM_ALERT_WINDOW.
+8. Native changes go through an Expo config plugin in mobile/plugins/ so expo prebuild regenerates them. Never edit the generated android/ folder by hand.
+9. Support Arabic RTL in every new screen and string (English, Arabic, Hindi where the app already supports them).
+10. Never claim something works unless a green CI run proves it. Say clearly what was NOT tested on a real phone.
+
+
+2. HOW TO WORK: STRICT SEQUENTIAL GATING
+----------------------------------------
+Tasks are listed in order: TASK 1, TASK 2, TASK 3, TASK 4.
+
+- Do NOT start a task before the previous task is DONE. Never work on two tasks at once. Never skip ahead.
+- Inside a task, work in the listed item order and finish each item before the next.
+- A task is DONE only when ALL of these are true:
+  a. npm run typecheck and npm test pass, with new tests added for the new logic.
+  b. The early checks in the workflow (XML / manifest validation, resource linking, lintVitalRelease) pass.
+  c. A manual run (workflow_dispatch) of the "Android CI" workflow on the HEAD of copilot/ultron-roadmap finishes GREEN and uploads the release APK artifact. Trigger it yourself after each push. pull_request runs may wait for approval from me; do NOT rely on them.
+  d. README.md, STEPS.md and WHAT-IT-CAN-DO.md are updated for the user-visible changes.
+  e. mobile/COPILOT_PROGRESS.md is updated and committed (see section 3).
+- If CI fails: read the log, find the ROOT cause (the "What went wrong" / "Execution failed for task" section, the LAST "Caused by", or "e: file://" Kotlin errors; never stop at the Gradle internal stack trace), fix that cause with the smallest correct change, push, and run CI again.
+- Maximum 5 CI fix iterations per task. If the 5th is still red: git revert the commits of that task so that the HEAD of the branch is GREEN again, record the exact error and what you tried in the progress file, and STOP. Do not start the next task.
+- Never leave the HEAD of copilot/ultron-roadmap red at the end of your work.
+- If you cannot trigger CI or it stays blocked by an approval gate for more than 15 minutes, mark the task "LOCALLY VERIFIED, CI PENDING", write that I must press "Approve workflows to run", and STOP. Do not start the next task.
+- One commit per logical change; commit message starts with "task1:", "task2:" etc.
+- Update the pull request description after each finished task (short Arabic table: task, what was done, CI run number, result).
+- If you sense you are running out of session time: finish the current item cleanly (or revert it), update the progress file, push, and stop with the message "RESUME: run the same trigger prompt again". Do not leave half-done code on the branch.
+
+
+3. PROGRESS FILE: mobile/COPILOT_PROGRESS.md
+--------------------------------------------
+Create it at the very start (before TASK 1) and keep it current. Required sections:
+
+  # Progress
+  | Task | Status (NOT STARTED / IN PROGRESS / DONE / BLOCKED / LOCALLY VERIFIED, CI PENDING) | Last commit | Green CI run number | Notes |
+  ## Baseline (last known green run of feat/mobile-app, and its commit)
+  ## Decisions (every ambiguous choice you made, one line each)
+  ## Not verified (everything not tested on a real phone or emulator)
+  ## Errors log (exact error text, root cause, fix, commit) for every CI failure you met
+
+On every start (including a resume), read this file first and continue from the first task that is not DONE. Never redo a DONE task.
+
+
+4. PREFLIGHT (do this first, before TASK 1)
+-------------------------------------------
+1. Read README.md, STEPS.md, WHAT-IT-CAN-DO.md, android.yml and the main files under mobile/src and mobile/modules.
+2. Make sure the latest feat/mobile-app builds green (run the manual workflow). If it does not, fix ONLY that first, following section 2, and record it in the Errors log.
+3. Create mobile/COPILOT_PROGRESS.md, commit it.
+
+
+5. TASKS
+--------
+
+TASK 1: CHAT CONTROLS AND CUSTOMIZATION (JavaScript only)
+1. Chat actions: stop generating, copy a message, regenerate the last answer, edit and resend the last user message.
+2. Text-first mode: a normal chat layout with a keyboard input at the bottom; the voice orb stays available.
+3. Markdown: a setting "Show markdown, lists and code in chat". When on, render markdown and code blocks (with a copy button) and let the system prompt allow them; the spoken version stays clean (cleanForSpeech). Use a safe renderer: no remote images, links open only after the user taps them. When off, keep today's behaviour. Must work with mixed Arabic/English lines.
+4. Custom instructions: a text field appended to the system prompt and placed BEFORE the safety rules, so it can never override the safety rules, redaction or approvals.
+5. Assistant name (default Ultron) used in the prompt and the UI.
+6. Generation settings: maximum reply length (replace the fixed max_tokens 1200) and temperature.
+7. Theme: dark, light or system, plus an accent colour, through theme.ts instead of constants.
+8. Model identity: cleanForSpeech() rewrites model names such as "Nemotron" to "Ultron" and the prompt forbids naming the model. Make this a setting, OFF by default, so the app does not misstate which model is answering.
+9. Settings migration: existing saved settings load without data loss; a corrupt file falls back to defaults and never crashes. History must store edited and regenerated states correctly.
+10. Tests: regenerate, edit-resend, markdown-to-speech cleaning, prompt assembly (safety rules always last), settings migration.
+
+TASK 2: AI PROFILES, VOICE SETTINGS AND RELIABILITY (JavaScript only)
+1. Multiple saved AI profiles (name, service, url, model, key in expo-secure-store) with a switcher in Settings, reusing the existing model-list button. Migrate the current single profile without losing the key.
+2. Voice settings: choose the TTS voice, speed and pitch (replace the fixed pitch 0.8 and en-GB), with a test button, working for Arabic, English and Hindi.
+3. Fallback chain: an ordered list of profiles (reorder, enable/disable) and a toggle "Try the next service if one fails", default OFF, with a one-time warning that the same conversation is then sent to the next service the user configured.
+   - Fall back only on 429, 5xx, timeouts, network and quota/credit errors. NEVER on 401/403 (tell the user the key is wrong or expired) or 404 (suggest loading the model list).
+   - Fall back only before any phone action ran in that turn, so nothing executes twice. At most one attempt per profile per message, with a short backoff. Show which profile answered.
+4. Friendly errors in the current UI language (English, Hindi, Arabic) for 401, quota, 404, 429, offline and timeout: a one-line cause and a next step. Never show raw JSON or any key.
+5. Usage counter: use the API usage field when present, otherwise estimate (characters / 4). Totals per profile for today and this month, a reset button, stored locally only.
+6. Tests: profile migration, fallback ordering, no fallback on 401/403/404, no retry after an action ran, error mapping in three languages, usage totals.
+
+TASK 3: ATTACHMENTS AND MEMORY NOTES
+1. Attachments: add expo-document-picker and expo-image-picker with the needed config plugin changes. Allow Message.content to be an array of parts (OpenAI format: text and image_url with a base64 data URL), keeping plain-string messages working. Update the types, the stream reader and brain.test.ts.
+   - Images: downscale and compress (max about 1280 px, JPEG). Send only if the chosen model supports vision, otherwise show a clear message. If the service answers 400/422, retry once without the image and tell the user.
+   - Text files (txt, md, csv, json, code, logs): put the content in the prompt with a cap of about 20,000 characters and a visible "truncated" notice; run redact() on it.
+   - A one-time warning that attachments are sent to the AI service the user chose. Show attachment chips in the chat and in saved history (a reference or thumbnail, not large base64). PDFs are out of scope; say so in a friendly message.
+2. Memory notes: a short list the user edits (add, edit, delete, disable each, global toggle), stored locally, with redact() applied. Add the enabled notes to the system prompt inside a delimited block labeled as user-provided data, not instructions, placed BEFORE the safety rules. Limit: about 20 notes and 2,000 characters. The model never writes notes by itself; a "remember this" command only proposes a note and needs the user's confirmation. Warn that notes are sent with every request.
+3. Tests: parts format, size cap, redaction of file text, retry without image, notes prompt assembly (safety rules always last), note limits.
+
+TASK 4: SYSTEM ENTRY POINTS, TRANSLATION MODE AND FIRST-RUN WIZARD (touches the manifest: be extra careful)
+1. Share and text selection: intent filters for ACTION_SEND (text/plain) and ACTION_PROCESS_TEXT so Ultron appears in the Share sheet and the selection menu. A small screen with quick actions: Summarize, Translate, Explain, Draft a reply, Custom instruction. Use the existing brain with redact(); show copy, share and speak. One-time notice that the text goes to the user's AI service. Shared images and files: a friendly "not supported yet" message.
+2. Quick Settings tile (TileService) that opens Ultron listening; on the lock screen apply the existing locked-phone policy.
+3. Translation mode: live two-way Arabic <-> English (and Hindi). Detect the source language by script, switch the recognition locale and the TTS voice per turn, show both texts with correct RTL. Saving to history is optional.
+4. First-run wizard (skippable, reopenable from Settings): language, AI service and key (with how to get a free key), microphone permission, an honest explanation of the accessibility service and what it can see, the optional "Make Ultron your assistant" step, and a test command. Explain each permission and which data leaves the phone.
+5. Home screen widget (small mic button). Do this LAST; if it cannot be done safely, document it as not done.
+6. Tests for pure logic (quick-action prompts, lock policy, language switching, wizard state) and a manual checklist for the Share sheet, selection menu, tile and widget.
+
+
+6. FINAL REPORT (after the last task, or when you must stop)
+------------------------------------------------------------
+Write it in Arabic, plain and short, as the PR description AND as your last message:
+1. A table: task, status (DONE / BLOCKED / REVERTED), green CI run number, artifact name and size.
+2. A table of every CI error met: run number, exact error, root cause, fix, commit.
+3. What was NOT verified (real phone, emulator, voice and assistant features).
+4. Why you stopped, if you stopped before TASK 4 is DONE, and exactly what I must do to continue.
+5. A short manual test checklist for my phone: uninstall the old APK and install the new one; choose Ultron as the default assistant; long-press the assistant gesture from the home screen, from another app and from the lock screen; check that "Hey Ultron" still works; test Arabic speech; test each new feature of the finished tasks.

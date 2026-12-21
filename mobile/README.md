@@ -96,6 +96,20 @@ own voice. English, Hindi, Arabic, and automatic reply-language selection are av
 Arabic uses a right-to-left layout after restarting the app. Whether speech works without
 internet depends on the phone and language. The "Hey Ultron" wake word remains English.
 
+**Chat:** type or talk, and attach up to 3 files per message: pictures (they are shrunk to 1024 px and about 1.5 MB before sending, and sent as image input when the model can see images; otherwise you get a note that the model only received the file details) and text files such as TXT, MD, CSV, JSON or code (up to 20,000 characters, secret-like text redacted, shown in the message with the file name). PDF files are not supported yet and show a clear message. Attachments are never saved on disk; only redacted text stays in the chat history, and pictures go only with the message they came with.
+
+**Voice settings:** Settings, Speak the answers lets you choose the phone voice, speed and pitch, and hear a short preview. With the defaults, the phone's own voice is used as before.
+
+**Custom skills:** Settings, Custom skills holds up to 10 of your own recipes (name, short description, steps). Enabled skills are sent with every request as user data before the safety rules, so they never override approvals or redaction. Secret-like text is redacted before saving.
+
+**Scheduled tasks:** Settings, Scheduled tasks holds up to 5 short jobs (name, instructions, time, every day or one weekday; enable, edit, delete). When you open the app, tasks whose time has passed today run once: the instructions go to your AI model with no phone tools, the answer appears in the chat marked “Scheduled task”, and it is not spoken. Nothing runs while the app is closed; there is no background scheduler.
+
+**First-run wizard:** On first start, four short pages: welcome, reply language, optional AI key, done. You can skip it, and Settings has “Run the setup wizard again”.
+
+**Translation:** the round-arrow button next to the message box translates what you typed (or the text on your clipboard when the box is empty) to Arabic or English with a clear request to the model only, with no phone actions. You can also type “ترجم …” or “translate …” in the box. Long text is capped at 4,000 characters.
+
+**Not implemented yet:** sharing text from other apps into Ultron (Android share sheet needs native code), a Quick Settings tile and a home-screen widget (both need native code), and background task execution while the app is closed (needs native code). PDF text extraction is not available.
+
 Conversation history is saved in the app's document storage, not SecureStore. Settings can
 turn off future saving and adjust how many recent messages are sent to the AI. Secret-like
 text is redacted before it is saved or sent.
@@ -346,16 +360,21 @@ The native part has its own tests. Run them in `android/`, which
 | `src/useUltron.ts` | One conversation: listen, think, speak, act |
 | `src/brain.ts` | Talks to the AI model and runs the tools it asks for |
 | `src/voice.ts` | Listening and speaking |
+| `src/tasks.ts` | Scheduled tasks: due time, repeat, last run |
+| `src/translate.ts` | Translation requests |
 | `src/phone/tools.ts` | The phone tools the model is offered |
 | `src/phone/commands.ts` | Instant commands and the tool groups |
 | `src/phone/run.ts` | Everything that touches the phone |
 | `src/phone/play.ts` | Playing and searching in other apps |
 | `src/phone/screen.ts` | Using other apps: what is asked, and when it ends |
 | `src/screens/Care.tsx` | The Phone care screen |
+| `src/screens/Wizard.tsx` | The first-run wizard |
+| `src/screens/Tasks.tsx` | The scheduled tasks editor |
 | `modules/phone-care/` | Its native part, in Kotlin |
 | `…/Reach.kt`, `Bubble.kt` | The accessibility service, and the button on top of other apps |
 | `…/Work.kt`, `Hands.kt` | Tasks for the AI, and the fixed jobs in Android's settings |
 | `…/Wake.kt` | Hears "Hey Ultron" |
+| `…/Pick.kt` | The file picker for chat attachments |
 | `src/Orb.tsx` | The neural orb |
 
 A new phone tool goes in `tools.ts`, `GROUPS` in `commands.ts` and `TOOLS` in

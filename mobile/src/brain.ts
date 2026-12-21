@@ -8,7 +8,12 @@ import type { Tool } from './phone/tools.ts';
 
 export type Service = 'nvidia' | 'openrouter' | 'other';
 export type Ai = { service: Service; url: string; model: string; key: string };
-export type Message = { role: 'system' | 'user' | 'assistant'; content: string };
+export type ContentPart = { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } };
+export type Content = string | ContentPart[];
+export type Message = { role: 'system' | 'user' | 'assistant'; content: Content };
+/** The text of a message, also when it carries images beside the text. */
+export const textOf = (content: Content): string =>
+  typeof content === 'string' ? content : content.filter((p): p is { type: 'text'; text: string } => p.type === 'text').map((p) => p.text).join('\n');
 export type Status = { type: 'effort'; level: Effort } | { type: 'tool'; name: string; phase: 'start' | 'end' };
 
 /** *smart*: slower, and better at long jobs. */
@@ -116,6 +121,36 @@ const SAID: Record<number, string> = {
   429: 'The AI service’s limit is reached. Wait a moment, then try again.',
 };
 
+export type AiErrorKind = 'auth' | 'quota' | 'notfound' | 'limit' | 'network' | 'timeout' | 'server' | 'bad_request' | 'unknown';
+
+/** An AI service failure that carries its kind, so the app can explain it and decide about fallback. */
+export class AiError extends Error {
+  kind: AiErrorKind;
+  status: number;
+  constructor(kind: AiErrorKind, message: string, status = 0) {
+    super(message);
+    this.name = 'AiError';
+    this.kind = kind;
+    this.status = status;
+  }
+}
+
+export function kindOfStatus(status: number): AiErrorKind {
+  if (status === 401 || status === 403) return 'auth';
+  if (status === 402) return 'quota';
+  if (status === 404) return 'notfound';
+  if (status === 429) return 'limit';
+  if (status === 408 || status === 504) return 'timeout';
+  if (status >= 500) return 'server';
+  if (status === 400 || status === 422) return 'bad_request';
+  return 'unknown';
+}
+
+/** Only these failures may move on to the next profile. A wrong key or a missing model will not get better elsewhere. */
+export function mayFallBack(kind: AiErrorKind): boolean {
+  return kind === 'limit' || kind === 'server' || kind === 'network' || kind === 'timeout' || kind === 'quota';
+}
+
 /** Reads the events of one streamed answer: text as it comes, then the tool calls. */
 export async function* readStream(chunks: AsyncIterable<string>): AsyncGenerator<string, Call[]> {
   const calls: Call[] = [];
@@ -149,9 +184,9 @@ export async function* readStream(chunks: AsyncIterable<string>): AsyncGenerator
 
 /** One answer: pieces of text, and what Ultron is doing. *act* runs a tool on the phone. */
 export async function* think(
-  ai: Ai, messages: Message[], tools: Tool[], act: (name: string, args: Args) => Promise<unknown>, signal: AbortSignal, fetch: Fetch, waits = WAITS, done: Done[] = [],
+  ai: Ai, messages: Message[], tools: Tool[], act: (name: string, args: Args) => Promise<unknown>, signal: AbortSignal, fetch: Fetch, waits = WAITS, done: Done[] = [], options: { maxTokens?: number; temperature?: number } = {},
 ): AsyncGenerator<string | Status> {
-  const turns: Turn[] = messages.map((message) => ({ ...message, content: redact(message.content) }));
+  const turns: Turn[] = messages.map((message) => ({ ...message, content: cleanContent(message.content) }));
   const screens: { content: string }[] = [];
   done.forEach(({ name, args, result }, i) => {
     const turn = told(`done_${i}`, result);
@@ -159,7 +194,7 @@ export async function* think(
     screens.push(turn);
   });
   let used = false; // a tool that does something: looking at a screen changes nothing
-  const toDo = tools.length > 0 && !QUESTION.test(messages.at(-1)?.content ?? '');
+  const toDo = tools.length > 0 && !QUESTION.test(textOf(messages.at(-1)?.content ?? ''));
   let warned = false;
   let quick = SERVICES[ai.service].quick;
   for (let round = 0; round < (screens.length ? STEPS : ROUNDS); round++) {
@@ -168,11 +203,11 @@ export async function* think(
       fetch(`${ai.url.trim().replace(/\/+$/, '')}/chat/completions`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...(ai.key.trim() ? { Authorization: `Bearer ${ai.key.trim()}` } : {}) },
-        body: JSON.stringify({ model: ai.model.trim(), messages: turns, max_tokens: 1200, stream: true, ...(tools.length ? { tools } : {}), ...quick }),
+        body: JSON.stringify({ model: ai.model.trim(), messages: turns, max_tokens: options.maxTokens ?? 1200, stream: true, ...(tools.length ? { tools } : {}), ...(options.temperature !== undefined ? { temperature: options.temperature } : {}), ...quick }),
         signal,
       }).catch((e) => {
         if (signal.aborted) throw e;
-        throw new Error('I can’t reach the AI service. Check your internet connection.');
+        throw new AiError('network', 'I can’t reach the AI service. Check your internet connection.');
       });
     let res = await ask();
     if ((res.status === 400 || res.status === 422) && Object.keys(quick).length) {
@@ -184,7 +219,7 @@ export async function* think(
       await pause(waits[i], signal);
       res = await ask();
     }
-    if (!res.ok || !res.body) throw new Error(SAID[res.status] ?? `The AI service answered with error ${res.status}.`);
+    if (!res.ok || !res.body) throw new AiError(kindOfStatus(res.status), SAID[res.status] ?? `The AI service answered with error ${res.status}.`, res.status);
 
     const reader = res.body.getReader();
     let calls: Call[];
@@ -252,6 +287,55 @@ export async function* think(
   }
   throw new Error('That took too many steps, so I stopped.');
 }
+
+/**
+ * One answer, trying the given profiles in order. It moves on only when the failure may get better elsewhere,
+ * and only before any phone action ran in this turn, so nothing is ever done twice.
+ */
+export async function* thinkWithFallback(
+  profiles: { ai: Ai; name: string }[],
+  messages: Message[],
+  tools: Tool[],
+  act: (name: string, args: Args) => Promise<unknown>,
+  signal: AbortSignal,
+  fetch: Fetch,
+  options: { waits?: number[]; done?: Done[]; maxTokens?: number; temperature?: number; onProfile?: (name: string) => void } = {},
+): AsyncGenerator<string | Status> {
+  if (!profiles.length) throw new AiError('unknown', 'No AI profile is ready.');
+  let last: unknown = null;
+  for (let i = 0; i < profiles.length; i++) {
+    const profile = profiles[i];
+    let acted = false;
+    let spoke = false;
+    let told = false;
+    const run = async (name: string, args: Args) => {
+      acted = true;
+      return act(name, args);
+    };
+    try {
+      for await (const item of think(profile.ai, messages, tools, run, signal, fetch, options.waits, options.done, { maxTokens: options.maxTokens, temperature: options.temperature })) {
+        if (typeof item === 'string') {
+          spoke = true;
+          if (!told) {
+            told = true;
+            options.onProfile?.(profile.name);
+          }
+        }
+        yield item;
+      }
+      return;
+    } catch (e) {
+      last = e;
+      if (signal.aborted) throw e;
+      const eligible = e instanceof AiError && mayFallBack(e.kind) && !acted && !spoke;
+      if (!eligible || i === profiles.length - 1) throw e;
+    }
+  }
+  throw last instanceof Error ? last : new Error('The AI service gave no answer.');
+}
+
+const cleanContent = (content: Content): Content =>
+  typeof content === 'string' ? redact(content) : content.map((p) => (p.type === 'text' ? { ...p, text: redact(p.text) } : p));
 
 const pause = (ms: number, signal: AbortSignal) => new Promise<void>((done, stop) => {
   const timer = setTimeout(done, ms);

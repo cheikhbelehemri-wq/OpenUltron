@@ -55,6 +55,11 @@ jobs:
       - name: Install Node dependencies
         run: npm ci
 
+      - name: Typecheck and run JavaScript tests
+        run: |
+          npm run typecheck
+          npm test
+
       - name: Fetch native wake library
         run: npm run wake
 
@@ -148,6 +153,9 @@ jobs:
               raise SystemExit("Network security domain-config must not be nested in base-config")
           print("Generated Android manifest and XML resources are well-formed")
           PY
+
+      - name: Run native unit tests
+        run: cd android && ./gradlew :phone-care:testDebugUnitTest --stacktrace
 
       - name: Bundle Android JavaScript assets
         shell: bash
