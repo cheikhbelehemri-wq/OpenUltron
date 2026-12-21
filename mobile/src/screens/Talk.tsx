@@ -1,8 +1,10 @@
+import Feather from '@expo/vector-icons/Feather';
 import * as Clipboard from 'expo-clipboard';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import { AppState, Keyboard, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { ATTACH_MESSAGES, MAX_ATTACHMENTS, addAttachment, type Attachment } from '../attachments';
 import { SERVICES, problem, type Ai } from '../brain';
 import { MarkdownView } from '../Markdown';
 import { Orb } from '../Orb';
@@ -26,6 +28,9 @@ type Props = { ai: Ai; profiles: ProfilesState; onProfiles: (p: ProfilesState) =
 export function Talk({ ai, profiles, onProfiles, settings, onSettings }: Props) {
   const [draft, setDraft] = useState('');
   const [editing, setEditing] = useState<string | null>(null);
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [attachNote, setAttachNote] = useState('');
+  const [picking, setPicking] = useState(false);
   const [sheet, setSheet] = useState<keyof typeof PAGES | 'settings' | 'reach' | 'history' | null>(null);
   const u = useUltron(ai, settings, onSettings, setSheet, profiles);
   const reach = useReach();
@@ -126,10 +131,36 @@ export function Talk({ ai, profiles, onProfiles, settings, onSettings }: Props) 
   }[u.phase];
 
   const submit = () => {
-    if (!draft.trim()) return;
-    u.send(draft);
+    if (!draft.trim() && !attachments.length) return;
+    u.send(draft, attachments);
     setDraft('');
     setEditing(null);
+    setAttachments([]);
+    setAttachNote('');
+  };
+
+  const pick = async (kind: 'image' | 'document') => {
+    setAttachNote('');
+    if (!care) {
+      setAttachNote('Attachments need the full Ultron app on Android. In Expo Go and the browser, type or paste the text instead.');
+      return;
+    }
+    if (attachments.length >= MAX_ATTACHMENTS) {
+      setAttachNote(ATTACH_MESSAGES.limit);
+      return;
+    }
+    setPicking(true);
+    try {
+      const file = await care.pickAttachment(kind);
+      if (!file) return;
+      const added = addAttachment(attachments, file);
+      if (added.ok) setAttachments((list) => (list.length >= MAX_ATTACHMENTS ? list : [...list, added.attachment]));
+      else setAttachNote(added.message);
+    } catch (e) {
+      setAttachNote(e instanceof Error ? e.message : ATTACH_MESSAGES.unreadable);
+    } finally {
+      setPicking(false);
+    }
   };
 
   const lastAssistant = u.lines.at(-1)?.role === 'ultron' && u.lines.at(-1)?.text ? u.lines.at(-1) : undefined;
@@ -294,23 +325,57 @@ export function Talk({ ai, profiles, onProfiles, settings, onSettings }: Props) 
             </View>
           </View>
         ) : (
-          <View style={s.bar}>
-            <TextInput
-              value={draft}
-              onChangeText={setDraft}
-              placeholder="Message Ultron"
-              placeholderTextColor={C.muted}
-              accessibilityLabel="Message Ultron"
-              style={[s.input, /[\u0600-\u06ff]/u.test(draft) && s.arabic]}
-              returnKeyType="send"
-              submitBehavior="submit"
-              onSubmitEditing={submit}
-            />
-            {busy && !draft.trim() ? (
-              <IconButton icon="square" label="Stop" filled onPress={assistantMode ? stopAssistant : u.stop} />
-            ) : (
-              <IconButton icon="arrow-up" label="Send" filled disabled={!draft.trim()} onPress={submit} />
+          <View>
+            {(attachments.length > 0 || attachNote || picking) && (
+              <View style={s.attachBox}>
+                {attachments.length > 0 && (
+                  <View style={s.attachRow}>
+                    {attachments.map((a) => (
+                      <View key={a.id} style={s.attachChip}>
+                        <Feather name={a.kind === 'image' ? 'image' : 'file-text'} size={14} color={C.muted} />
+                        <Text style={[s.attachName, /[\u0600-\u06ff]/u.test(a.name) && s.arabic]} numberOfLines={1}>
+                          {a.name}
+                        </Text>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Remove ${a.name}`}
+                          onPress={() => setAttachments((list) => list.filter((x) => x.id !== a.id))}
+                          hitSlop={8}
+                        >
+                          <Feather name="x" size={14} color={C.text} />
+                        </Pressable>
+                      </View>
+                    ))}
+                  </View>
+                )}
+                {picking ? <Text style={s.attachNote} accessibilityLiveRegion="polite">Preparing attachment…</Text> : null}
+                {attachNote ? <Text style={s.attachNote} accessibilityLiveRegion="polite">{attachNote}</Text> : null}
+              </View>
             )}
+            <View style={s.bar}>
+              <TextInput
+                value={draft}
+                onChangeText={setDraft}
+                placeholder="Message Ultron"
+                placeholderTextColor={C.muted}
+                accessibilityLabel="Message Ultron"
+                style={[s.input, /[\u0600-\u06ff]/u.test(draft) && s.arabic]}
+                returnKeyType="send"
+                submitBehavior="submit"
+                onSubmitEditing={submit}
+              />
+              {!assistantMode && (
+                <>
+                  <IconButton icon="image" label="Add a picture" disabled={picking || attachments.length >= MAX_ATTACHMENTS} onPress={() => void pick('image')} />
+                  <IconButton icon="paperclip" label="Add a document" disabled={picking || attachments.length >= MAX_ATTACHMENTS} onPress={() => void pick('document')} />
+                </>
+              )}
+              {busy && !draft.trim() && !attachments.length ? (
+                <IconButton icon="square" label="Stop" filled onPress={assistantMode ? stopAssistant : u.stop} />
+              ) : (
+                <IconButton icon="arrow-up" label="Send" filled disabled={picking || (!draft.trim() && !attachments.length)} onPress={submit} />
+              )}
+            </View>
           </View>
         )}
       </KeyboardAvoidingView>
@@ -373,5 +438,10 @@ const s = StyleSheet.create({
   confirm: { flexDirection: 'row', gap: 10 },
   bar: { flexDirection: 'row', alignItems: 'center', gap: 6, margin: 12, padding: 5, paddingLeft: 16, borderRadius: 19, borderWidth: 1, borderColor: C.line, backgroundColor: C.panel },
   input: { flex: 1, minWidth: 0, height: 48, color: C.text, fontSize: 16 },
+  attachBox: { paddingHorizontal: 16, paddingBottom: 6, gap: 6, width: '100%', maxWidth: 640, alignSelf: 'center' },
+  attachRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  attachChip: { flexDirection: 'row', alignItems: 'center', gap: 6, maxWidth: '100%', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 12, borderWidth: 1, borderColor: C.line, backgroundColor: C.panel },
+  attachName: { color: C.text, fontSize: 13, maxWidth: 180 },
+  attachNote: { color: C.warn, fontSize: 13, lineHeight: 18 },
   arabic: { writingDirection: 'rtl', textAlign: 'right' },
 });
