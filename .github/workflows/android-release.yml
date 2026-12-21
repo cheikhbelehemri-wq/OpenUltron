@@ -1,0 +1,35 @@
+name: Publish Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Android CI run ID"
+        required: true
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: openultron-release-apk
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: out
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mv out/app-release.apk out/ultron-mobile.apk
+          gh release create "mobile-build-${{ inputs.run_id }}" out/ultron-mobile.apk \
+            --repo "${{ github.repository }}" \
+            --target feat/mobile-app \
+            --title "Ultron mobile build ${{ inputs.run_id }}" \
+            --prerelease \
+            --notes "Release APK built by Android CI run ${{ inputs.run_id }} from feat/mobile-app."
