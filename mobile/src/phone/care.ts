@@ -161,6 +161,8 @@ type Native = {
   screenEnd(): Promise<void>;
   /** On Android's own page for each app. *done*: how many. */
   clearCachesOf(ids: string[]): Promise<{ done: number; freed: number }>;
+  /** Let the owner pick one image or file. Images come back shrunk; nothing is kept on disk. Null when they picked nothing. */
+  pickAttachment(kind: 'image' | 'document'): Promise<{ name: string; mime?: string; size?: number; base64?: string; text?: string; truncated?: boolean; width?: number; height?: number; binary?: boolean } | null>;
   /** Keeps timers running behind another app, see useUltron.ts. */
   busy(): Promise<void>;
   addListener(event: 'onScan', listener: (e: { files: number; stage: 'looking' | 'comparing' }) => void): EventSubscription;

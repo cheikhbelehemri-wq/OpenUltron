@@ -8,7 +8,12 @@ import type { Tool } from './phone/tools.ts';
 
 export type Service = 'nvidia' | 'openrouter' | 'other';
 export type Ai = { service: Service; url: string; model: string; key: string };
-export type Message = { role: 'system' | 'user' | 'assistant'; content: string };
+export type ContentPart = { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } };
+export type Content = string | ContentPart[];
+export type Message = { role: 'system' | 'user' | 'assistant'; content: Content };
+/** The text of a message, also when it carries images beside the text. */
+export const textOf = (content: Content): string =>
+  typeof content === 'string' ? content : content.filter((p): p is { type: 'text'; text: string } => p.type === 'text').map((p) => p.text).join('\n');
 export type Status = { type: 'effort'; level: Effort } | { type: 'tool'; name: string; phase: 'start' | 'end' };
 
 /** *smart*: slower, and better at long jobs. */
@@ -181,7 +186,7 @@ export async function* readStream(chunks: AsyncIterable<string>): AsyncGenerator
 export async function* think(
   ai: Ai, messages: Message[], tools: Tool[], act: (name: string, args: Args) => Promise<unknown>, signal: AbortSignal, fetch: Fetch, waits = WAITS, done: Done[] = [], options: { maxTokens?: number; temperature?: number } = {},
 ): AsyncGenerator<string | Status> {
-  const turns: Turn[] = messages.map((message) => ({ ...message, content: redact(message.content) }));
+  const turns: Turn[] = messages.map((message) => ({ ...message, content: cleanContent(message.content) }));
   const screens: { content: string }[] = [];
   done.forEach(({ name, args, result }, i) => {
     const turn = told(`done_${i}`, result);
@@ -189,7 +194,7 @@ export async function* think(
     screens.push(turn);
   });
   let used = false; // a tool that does something: looking at a screen changes nothing
-  const toDo = tools.length > 0 && !QUESTION.test(messages.at(-1)?.content ?? '');
+  const toDo = tools.length > 0 && !QUESTION.test(textOf(messages.at(-1)?.content ?? ''));
   let warned = false;
   let quick = SERVICES[ai.service].quick;
   for (let round = 0; round < (screens.length ? STEPS : ROUNDS); round++) {
@@ -328,6 +333,9 @@ export async function* thinkWithFallback(
   }
   throw last instanceof Error ? last : new Error('The AI service gave no answer.');
 }
+
+const cleanContent = (content: Content): Content =>
+  typeof content === 'string' ? redact(content) : content.map((p) => (p.type === 'text' ? { ...p, text: redact(p.text) } : p));
 
 const pause = (ms: number, signal: AbortSignal) => new Promise<void>((done, stop) => {
   const timer = setTimeout(done, ms);
