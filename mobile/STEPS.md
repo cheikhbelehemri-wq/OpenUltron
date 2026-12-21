@@ -128,7 +128,12 @@ goes wrong, with your phone's model and Android version.
 - [ ] From another app: "Set a timer for 1 minute", "Turn on Bluetooth", "Turn off Wi-Fi"
 - [ ] "Open YouTube and play Lonely by Akon": does it play by itself? Update YouTube first
 - [ ] "Play Kesariya on Spotify", "Pause", "Next song", "Volume 40"
-- [ ] Settings, **Test the voice**: do you hear it?
+- [ ] Settings, **Preview the voice**: choose a voice, speed and pitch, and check that you hear the preview
+- [ ] Attach a picture and a small .txt file in the chat; check the chips, the delete button and the replies. Try a PDF: it must say it is not supported yet
+- [ ] Add a custom skill in Settings, then ask something that should follow it
+- [ ] Add a scheduled task for a time that has already passed today, close the app, open it again: the answer must appear with “Scheduled task” and no phone action must run
+- [ ] Translate a typed sentence and a copied sentence with the round-arrow button
+- [ ] Settings, **Run the setup wizard again**: four pages, then back to the chat
 - [ ] Speak to the button, not only type
 - [ ] "Hey Ultron" from another app, and with the screen off. Say it ten times: how often does it
       hear you? Does it ever wake up by itself? The wake word is English.
@@ -206,6 +211,14 @@ uninstall, which removes settings.
 | 4. Speed | What uses the processor, memory and battery | Built |
 | 5. Work in my apps | Whole tasks across apps, a button on top of every app, caches and stopping apps with no second app | Built |
 | 6. "Hey Ultron" | It listens for its name, also when it is closed | Built, on the Android 14 emulator only |
+| 7. Chat extras | Attachments, voice settings, custom skills, scheduled tasks at app open, first-run wizard, translation | Built; not yet tested on a phone |
 | Test on a real phone | The list in step 5 | **To do** |
 
 The rest was tested on Android 9 and 14 emulators.
+
+## Not built
+
+- Sharing text from another app into Ultron (Android share sheet) — needs new native code.
+- Quick Settings tile and home-screen widget — need new native code.
+- Scheduled tasks running while the app is closed — tasks run only when you open the app.
+- PDF attachments — a clear “not supported yet” message is shown.
