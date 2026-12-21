@@ -17,6 +17,7 @@ import { useUltron } from '../useUltron';
 import { Care } from './Care';
 import { ReachSheet, useReach } from './Reach';
 import { SettingsSheet } from './Settings';
+import { translationRequest } from '../translate';
 import { HistorySheet } from './History';
 import { assistantStep, type AssistantStage } from '../assistant';
 
@@ -137,6 +138,21 @@ export function Talk({ ai, profiles, onProfiles, settings, onSettings }: Props) 
     setEditing(null);
     setAttachments([]);
     setAttachNote('');
+  };
+
+  const translate = async () => {
+    setAttachNote('');
+    let source = draft.trim();
+    if (!source) source = (await Clipboard.getStringAsync().catch(() => '')).trim();
+    const request = translationRequest(source);
+    if (!request.ok) {
+      setAttachNote(request.message);
+      return;
+    }
+    setDraft('');
+    setEditing(null);
+    setAttachments([]);
+    u.send(request.prompt);
   };
 
   const pick = async (kind: 'image' | 'document') => {
@@ -366,6 +382,7 @@ export function Talk({ ai, profiles, onProfiles, settings, onSettings }: Props) 
               />
               {!assistantMode && (
                 <>
+                  <IconButton icon="repeat" label="Translate the message or copied text" disabled={picking || busy} onPress={() => void translate()} />
                   <IconButton icon="image" label="Add a picture" disabled={picking || attachments.length >= MAX_ATTACHMENTS} onPress={() => void pick('image')} />
                   <IconButton icon="paperclip" label="Add a document" disabled={picking || attachments.length >= MAX_ATTACHMENTS} onPress={() => void pick('document')} />
                 </>

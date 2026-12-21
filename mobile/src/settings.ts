@@ -3,6 +3,7 @@ import { redact } from './brain.ts';
 import type { Access } from './phone/commands.ts';
 import { normalizeSkills, type Skill } from './skills.ts';
 import { DEFAULT_PITCH, DEFAULT_SPEED, clampPitch, clampSpeed, cleanVoiceId } from './speech.ts';
+import { normalizeTasks, type Task } from './tasks.ts';
 import type { Language, ReplyStyle } from './text.ts';
 
 export type MemoryNote = { id: string; text: string; enabled: boolean };
@@ -37,6 +38,10 @@ export type Settings = {
   notes: MemoryNote[];
   /** The owner's own skills: recipes with steps. Enabled ones are sent with every request. */
   skills: Skill[];
+  /** Scheduled tasks that run when the app opens. */
+  tasks: Task[];
+  /** True after the first-run wizard was finished or skipped. */
+  onboarded: boolean;
   /** Most tokens in one reply. */
   maxReplyTokens: number;
   /** 0 is precise, 2 is creative. */
@@ -70,6 +75,8 @@ export const DEFAULTS: Settings = {
   assistantName: 'Ultron',
   notes: [],
   skills: [],
+  tasks: [],
+  onboarded: false,
   maxReplyTokens: 1200,
   temperature: 0.7,
   maskModelName: false,
@@ -96,7 +103,7 @@ function notesFrom(value: unknown): MemoryNote[] {
 
 /** Turn whatever was saved into complete settings. Never throws; missing or wrong values fall back to defaults. */
 export function mergeSettings(saved: unknown): Settings {
-  if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return { ...DEFAULTS, access: { ...DEFAULTS.access }, notes: [], skills: [], apps: [] };
+  if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return { ...DEFAULTS, access: { ...DEFAULTS.access }, notes: [], skills: [], tasks: [], apps: [] };
   const s = saved as Record<string, unknown>;
   const bool = (key: keyof Settings, fallback: boolean) => (typeof s[key] === 'boolean' ? (s[key] as boolean) : fallback);
   const text = (key: keyof Settings, fallback: string) => (typeof s[key] === 'string' ? (s[key] as string) : fallback);
@@ -128,6 +135,8 @@ export function mergeSettings(saved: unknown): Settings {
     assistantName,
     notes: notesFrom(s.notes),
     skills: normalizeSkills(s.skills),
+    tasks: normalizeTasks(s.tasks),
+    onboarded: bool('onboarded', DEFAULTS.onboarded),
     maxReplyTokens,
     temperature,
     maskModelName: bool('maskModelName', DEFAULTS.maskModelName),
