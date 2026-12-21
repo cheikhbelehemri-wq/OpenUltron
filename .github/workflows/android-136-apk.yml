@@ -35,12 +35,25 @@ jobs:
 
       - name: Install Android packages
         run: |
-          echo "ANDROID_HOME=${ANDROID_HOME:-/usr/local/lib/android/sdk}" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=${ANDROID_HOME:-/usr/local/lib/android/sdk}" >> "$GITHUB_ENV"
+          set -euxo pipefail
           SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          echo "$SDK/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
-          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-          "$SDK/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" "build-tools;37.0.0" "ndk;27.0.12077973" "platform-tools"
+          echo "SDK=$SDK"
+          ls -la "$SDK" || true
+          ls -la "$SDK/cmdline-tools" || true
+          SM="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SM" ]; then
+            SM="$(command -v sdkmanager || true)"
+          fi
+          if [ -z "$SM" ]; then
+            SM="$(find "$SDK" /opt /usr/local -name sdkmanager -type f 2>/dev/null | head -n 1)"
+          fi
+          echo "SM=$SM"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          dirname "$SM" >> "$GITHUB_PATH"
+          yes | "$SM" --licenses > /dev/null || true
+          "$SM" --list | grep -E "platforms;android-3[5-9]|build-tools;3[5-9]" | head -n 30 || true
+          "$SM" "platforms;android-37" "build-tools;37.0.0" "ndk;27.0.12077973" "platform-tools"
 
       - name: Export NDK path
         run: |
