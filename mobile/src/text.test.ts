@@ -17,6 +17,22 @@ test('language instructions cover Arabic, automatic replies, and English', () =>
   assert.match(prompt('en'), /Always reply in English/);
 });
 
+test('enabled skills go into the prompt as user data before the rules', () => {
+  const prompt = systemPrompt({ language: 'en', style: 'short', callMe: '' }, '', false, '', {
+    skills: [
+      { name: 'Trip planner', instructions: 'Always list three choices first.', enabled: true },
+      { name: 'Off', instructions: 'Never used.', enabled: false },
+    ],
+  });
+  assert.match(prompt, /<user_skills>- Trip planner: Always list three choices first\.<\/user_skills>/);
+  assert.ok(!prompt.includes('Never used'));
+  assert.ok(prompt.indexOf('<user_skills>') < prompt.indexOf('Speech-to-text can mishear'));
+  assert.deepEqual(
+    systemPrompt({ language: 'en', style: 'short', callMe: '' }, '', false, '', { skills: [{ name: 'Empty', instructions: '  ', enabled: true }] }).includes('<user_skills>'),
+    false,
+  );
+});
+
 test('speech language follows Arabic and Hindi script within mixed-language text', () => {
   assert.equal(scriptLanguage('مرحبًا Ultron'), 'ar');
   assert.equal(scriptLanguage('नमस्ते Ultron'), 'hi');

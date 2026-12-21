@@ -1,10 +1,10 @@
 /** Pure helpers for regenerating a reply and editing the last message. */
-import type { Message } from './brain.ts';
+import { textOf, type Message } from './brain.ts';
 
 /** Text of the last user message, and the history before it. */
 export function cutLastTurn(messages: Message[]): { text: string; before: Message[] } | null {
   for (let i = messages.length - 1; i >= 0; i--) {
-    if (messages[i].role === 'user') return { text: messages[i].content, before: messages.slice(0, i) };
+    if (messages[i].role === 'user') return { text: textOf(messages[i].content), before: messages.slice(0, i) };
   }
   return null;
 }

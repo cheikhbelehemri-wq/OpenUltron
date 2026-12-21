@@ -1,6 +1,7 @@
 /** Ears and mouth: the phone's own speech recognition and its own voice. */
 import * as Speech from 'expo-speech';
 import { asking, care, type Said } from './phone/care';
+import { speechOptions, tuned, type VoicePrefs } from './speech';
 import { scriptLanguage, speechTag, type Language } from './text';
 
 type Recognizer = typeof import('expo-speech-recognition').ExpoSpeechRecognitionModule;
@@ -67,18 +68,19 @@ export const SILENT: Partial<Record<Said, string>> = {
   failed: 'Your phone’s speech engine doesn’t answer, so I can’t talk. Check “Text-to-speech output” in your phone’s settings.',
 };
 
-/** Say it, wait until it has been said, and tell how that went. */
-export async function say(text: string, language: Language, signal: AbortSignal): Promise<Said> {
+/** Say it, wait until it has been said, and tell how that went. *prefs*: the owner's voice choice. */
+export async function say(text: string, language: Language, signal: AbortSignal, prefs: VoicePrefs = {}): Promise<Said> {
   if (signal.aborted) return 'stopped';
   const spokenLanguage = scriptLanguage(text) === 'en' ? language : scriptLanguage(text);
   const voiceLanguage = spokenLanguage === 'auto' ? 'en' : spokenLanguage;
   const stop = () => void (care ? care.hush().catch(() => undefined) : Speech.stop());
   signal.addEventListener('abort', stop);
   try {
-    if (care) return await care.say(text, voiceLanguage).catch(() => 'failed' as const);
+    // The native voice is used for the phone's defaults; a chosen voice, speed or pitch goes through expo-speech.
+    if (care && !tuned(prefs)) return await care.say(text, voiceLanguage).catch(() => 'failed' as const);
     return await new Promise<Said>((end) => {
       const locale = voiceLanguage === 'ar' ? 'ar-SA' : voiceLanguage === 'hi' ? 'hi-IN' : 'en-GB';
-      Speech.speak(text, { language: locale, pitch: 0.8, onDone: () => end('said'), onStopped: () => end('stopped'), onError: () => end('failed') });
+      Speech.speak(text, { language: locale, ...speechOptions(prefs), onDone: () => end('said'), onStopped: () => end('stopped'), onError: () => end('failed') });
     });
   } finally {
     signal.removeEventListener('abort', stop);

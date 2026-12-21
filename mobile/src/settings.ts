@@ -1,6 +1,8 @@
 /** Saved settings, and the pure rules that turn any saved file into a safe, complete one. */
 import { redact } from './brain.ts';
 import type { Access } from './phone/commands.ts';
+import { normalizeSkills, type Skill } from './skills.ts';
+import { DEFAULT_PITCH, DEFAULT_SPEED, clampPitch, clampSpeed, cleanVoiceId } from './speech.ts';
 import type { Language, ReplyStyle } from './text.ts';
 
 export type MemoryNote = { id: string; text: string; enabled: boolean };
@@ -15,6 +17,12 @@ export type Settings = {
   historyWindow: number;
   /** Listen again after each spoken reply. */
   handsFree: boolean;
+  /** Phone voice identifier; empty means the phone's default voice. */
+  voice: string;
+  /** Speaking speed, 0.5 to 2. */
+  voiceSpeed: number;
+  /** Voice pitch, 0.5 to 2. */
+  voicePitch: number;
   /** What on this phone Ultron may use. The system asks for its own permission too, on first use. */
   access: Access;
   /** Apps that Ultron may work in without asking each time, by their ids. */
@@ -27,6 +35,8 @@ export type Settings = {
   assistantName: string;
   /** Things the owner asked Ultron to remember. Sent with every request. */
   notes: MemoryNote[];
+  /** The owner's own skills: recipes with steps. Enabled ones are sent with every request. */
+  skills: Skill[];
   /** Most tokens in one reply. */
   maxReplyTokens: number;
   /** 0 is precise, 2 is creative. */
@@ -50,12 +60,16 @@ export const DEFAULTS: Settings = {
   saveHistory: true,
   historyWindow: 12,
   handsFree: true,
+  voice: '',
+  voiceSpeed: DEFAULT_SPEED,
+  voicePitch: DEFAULT_PITCH,
   access: { apps: true, alarms: true, contacts: true, calendar: true, messages: true, location: true, clipboard: true, care: true, screen: true },
   apps: [],
   markdown: true,
   customInstructions: '',
   assistantName: 'Ultron',
   notes: [],
+  skills: [],
   maxReplyTokens: 1200,
   temperature: 0.7,
   maskModelName: false,
@@ -82,7 +96,7 @@ function notesFrom(value: unknown): MemoryNote[] {
 
 /** Turn whatever was saved into complete settings. Never throws; missing or wrong values fall back to defaults. */
 export function mergeSettings(saved: unknown): Settings {
-  if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return { ...DEFAULTS, access: { ...DEFAULTS.access }, notes: [], apps: [] };
+  if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return { ...DEFAULTS, access: { ...DEFAULTS.access }, notes: [], skills: [], apps: [] };
   const s = saved as Record<string, unknown>;
   const bool = (key: keyof Settings, fallback: boolean) => (typeof s[key] === 'boolean' ? (s[key] as boolean) : fallback);
   const text = (key: keyof Settings, fallback: string) => (typeof s[key] === 'string' ? (s[key] as string) : fallback);
@@ -104,12 +118,16 @@ export function mergeSettings(saved: unknown): Settings {
     saveHistory: bool('saveHistory', DEFAULTS.saveHistory),
     historyWindow,
     handsFree: bool('handsFree', DEFAULTS.handsFree),
+    voice: cleanVoiceId(s.voice),
+    voiceSpeed: clampSpeed(s.voiceSpeed),
+    voicePitch: clampPitch(s.voicePitch),
     access,
     apps: Array.isArray(s.apps) ? (s.apps as unknown[]).filter((x): x is string => typeof x === 'string') : [],
     markdown: bool('markdown', DEFAULTS.markdown),
     customInstructions: redact(text('customInstructions', '')).slice(0, MAX_INSTRUCTIONS),
     assistantName,
     notes: notesFrom(s.notes),
+    skills: normalizeSkills(s.skills),
     maxReplyTokens,
     temperature,
     maskModelName: bool('maskModelName', DEFAULTS.maskModelName),
