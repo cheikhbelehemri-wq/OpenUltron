@@ -1,0 +1,71 @@
+name: Android 136 APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android packages
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platforms;android-37" "build-tools;37.0.0" "ndk;27.0.12077973" "platform-tools"
+
+      - name: Export NDK path
+        run: |
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973" >> "$GITHUB_ENV"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973" >> "$GITHUB_ENV"
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Build frontend
+        working-directory: frontend
+        run: npm run build:tauri
+
+      - name: Build Android debug APK
+        working-directory: android
+        run: ../frontend/node_modules/.bin/tauri android build --apk --debug --target aarch64
+
+      - name: Collect APK
+        run: |
+          mkdir -p out
+          find android/src-tauri/gen/android/app/build/outputs/apk -name "*.apk" -print
+          cp "$(find android/src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | head -n 1)" out/ultron-android136-debug.apk
+          ls -lh out
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ultron-android136-apk
+          path: out/ultron-android136-debug.apk
+          if-no-files-found: error
+          retention-days: 30
