@@ -36,30 +36,14 @@ jobs:
       - name: Install Android packages
         run: |
           SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          echo "SDK=$SDK"
-          ls -la "$SDK" || true
-          ls -la "$SDK/cmdline-tools" || true
           SM="$SDK/cmdline-tools/latest/bin/sdkmanager"
-          if [ ! -x "$SM" ]; then
-            SM="$(command -v sdkmanager || true)"
-          fi
-          if [ -z "$SM" ]; then
-            SM="$(find "$SDK" /opt /usr/local -name sdkmanager -type f 2>/dev/null | head -n 1)"
-          fi
           echo "::warning title=diag::SDK=$SDK SM=$SM"
-          if [ -z "$SM" ] || [ ! -x "$SM" ]; then
-            echo "::error title=sdk::sdkmanager not found"
-            exit 1
-          fi
           echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
           dirname "$SM" >> "$GITHUB_PATH"
-          yes | "$SM" --licenses > /dev/null 2>&1 || true
-          "$SM" --list > /tmp/list.txt 2>&1 || true
-          grep -E "platforms;android-3[5-9]|build-tools;3[5-9]" /tmp/list.txt | head -n 20 || true
+          yes | "$SM" --licenses > /tmp/lic.log 2>&1 || true
           if ! "$SM" "platforms;android-37" "build-tools;37.0.0" "ndk;27.0.12077973" "platform-tools" > /tmp/sdk.log 2>&1; then
-            tail -n 8 /tmp/sdk.log
-            MSG="$(tail -n 8 /tmp/sdk.log | tr '\n' ' ' | cut -c1-1200)"
+            MSG="$(tr '\n' '|' < /tmp/sdk.log | tr -d '\r' | cut -c1-4000)"
             echo "::error title=sdkmanager failed::$MSG"
             exit 1
           fi
